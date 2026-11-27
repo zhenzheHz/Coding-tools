@@ -137,7 +137,7 @@ ccb A.cpp > A_precompiled.cpp
 | Utility | Header / file | Guide |
 | --- | --- | --- |
 | Fast buffered I/O | `<fast>` | [Documentation](docs/fast_io.md) |
-| Debug printing and recursion tracing | `<debug_headers/...>` | [Documentation](docs/debugging.md) |
+| Debug printing and recursion tracing | `<debug.hpp>` | [Documentation](docs/debugging.md) |
 | Competitive programming template | `<slow>` | [Documentation](docs/slow_template.md) |
 
 ### Math
