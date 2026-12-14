@@ -6,7 +6,7 @@
 #include "seg_tree/lazy.hpp"
 #include "seg_tree/domain.hpp"
 #include "seg_tree/persistent.hpp"
-#include "seg_tree/kth.hpp"
+#include "seg_tree/wavelet.hpp"
 #include "seg_tree/xy_plane.hpp"
 #include "seg_tree/beats.hpp"
 #include "seg_tree/coverage.hpp"

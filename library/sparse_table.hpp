@@ -1,8 +1,9 @@
-
 #ifndef ZZ_LIBRARY_SPARSE_TABLE_HPP
 #define ZZ_LIBRARY_SPARSE_TABLE_HPP
 
-namespace zz_library {
+#include "core/config.hpp"
+
+namespace zzlib {
 
 struct RMQ {};
 struct GCD {};
@@ -50,11 +51,14 @@ template<class T, class Op>
 class sparse_table_base {
 private:
     std::size_t n = 0;
-    std::vector<std::size_t> lg;
     std::vector<std::vector<T>> table;
 
+    static std::size_t floor_log2(std::size_t x) {
+        return static_cast<std::size_t>(63 - __builtin_clzll(static_cast<unsigned long long>(x)));
+    }
+
     void check(std::size_t l, std::size_t r) const {
-#if defined(LOCAL) || defined(ZZ_LIBRARY_DEBUG)
+#ifdef ZZ_LIBRARY_DEBUG
         if (l > r || r >= n) { throw std::out_of_range("sparse_table: invalid range"); }
 #else
         (void)l; (void)r;
@@ -70,13 +74,9 @@ public:
 
     void init(const std::vector<T> &v) {
         n = v.size();
-        lg.assign(n + 1, 0);
         table.clear();
         if (n == 0) return;
-        for (std::size_t i = 2; i <= n; ++i) {
-            lg[i] = lg[i / 2] + 1;
-        }
-        std::size_t levels = lg[n] + 1;
+        std::size_t levels = floor_log2(n) + 1;
         table.resize(levels);
         table[0] = v;
         for (std::size_t k = 1; k < levels; ++k) {
@@ -91,7 +91,7 @@ public:
 
     T query(std::size_t l, std::size_t r) const {
         check(l, r);
-        std::size_t k = lg[r - l + 1];
+        std::size_t k = floor_log2(r - l + 1);
         return Op{}(table[k][l], table[k][r - (std::size_t(1) << k) + 1]);
     }
 
@@ -112,8 +112,18 @@ class sparse_table;
 template<class T>
 class sparse_table<T, RMQ> {
 private:
-    detail::sparse_table_base<T, detail::sparse_table_min<T>> table_min;
-    detail::sparse_table_base<T, detail::sparse_table_max<T>> table_max;
+    // Each table is built the first time it is queried, so code that only asks
+    // for minimums (or only maximums) pays for one table, not two.
+    mutable detail::sparse_table_base<T, detail::sparse_table_min<T>> table_min;
+    mutable detail::sparse_table_base<T, detail::sparse_table_max<T>> table_max;
+    mutable std::vector<T> source;
+    mutable bool min_built = false;
+    mutable bool max_built = false;
+    std::size_t n = 0;
+
+    void release_source() const {
+        if (min_built && max_built) std::vector<T>().swap(source);
+    }
 
 public:
     sparse_table() = default;
@@ -123,24 +133,37 @@ public:
     }
 
     void init(const std::vector<T> &v) {
-        table_min.init(v);
-        table_max.init(v);
+        n = v.size();
+        source = v;
+        table_min = {};
+        table_max = {};
+        min_built = max_built = false;
     }
 
     T query_min(std::size_t l, std::size_t r) const {
+        if (!min_built) {
+            table_min.init(source);
+            min_built = true;
+            release_source();
+        }
         return table_min.query(l, r);
     }
 
     T query_max(std::size_t l, std::size_t r) const {
+        if (!max_built) {
+            table_max.init(source);
+            max_built = true;
+            release_source();
+        }
         return table_max.query(l, r);
     }
 
     std::size_t size() const {
-        return table_min.size();
+        return n;
     }
 
     bool empty() const {
-        return table_min.empty();
+        return n == 0;
     }
 };
 

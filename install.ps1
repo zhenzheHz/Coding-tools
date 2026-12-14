@@ -83,7 +83,7 @@ try {
         else { $cc = $cxx }
     }
 
-    foreach ($commandFile in @('codeheader', 'mkcpp', 'mkpy', 'rr', 'ccb', 'mkt', 'sb', 'ff')) {
+    foreach ($commandFile in @('codeheader', 'mkcpp', 'mkpy', 'rr', 'ccb', 'mkt', 'sb', 'ff', 'pch')) {
         $commandPath = Join-Path $shellDir $commandFile
         if (-not (Test-Path -LiteralPath $commandPath -PathType Leaf)) {
             throw "Missing command: $commandPath"
@@ -139,7 +139,7 @@ try {
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     [System.IO.File]::WriteAllText($profilePath, $profileText, $utf8NoBom)
 
-    $bashCommandFiles = @('codeheader', 'mkcpp', 'mkpy', 'rr', 'ccb', 'mkt', 'sb', 'ff')
+    $bashCommandFiles = @('codeheader', 'mkcpp', 'mkpy', 'rr', 'ccb', 'mkt', 'sb', 'ff', 'pch')
     $bashFileArgs = ($bashCommandFiles | ForEach-Object { ConvertTo-BashLiteral "$bashShell/$_" }) -join ' '
     & $bashExe --noprofile --norc -c "chmod +x $bashFileArgs"
     if ($LASTEXITCODE -ne 0) { throw 'Could not mark the shell commands as executable.' }

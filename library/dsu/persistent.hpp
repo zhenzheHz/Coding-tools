@@ -1,7 +1,7 @@
 #ifndef ZZ_LIBRARY_DISJOINT_SET_PERSISTENT_HPP
 #define ZZ_LIBRARY_DISJOINT_SET_PERSISTENT_HPP
 #include "core.hpp"
-namespace zz_library {
+namespace zzlib {
     template<class T>
     class disjoint_set<T, persistent, void> {
         struct Node {
@@ -15,6 +15,7 @@ namespace zz_library {
             }
         };
         std::vector<int> roots;
+        std::vector<T> comp_counts;  // components in each version
         std::size_t n = 0;
         int build(std::size_t l, std::size_t r) {
             int p = static_cast<int>(nodes.size());
@@ -29,12 +30,20 @@ namespace zz_library {
             nodes[static_cast<std::size_t>(p)].right = b;
             return p;
         }
+        // Iterative walk to the leaf for x: find calls this O(log n) times.
         Value get(int p, std::size_t l, std::size_t r, std::size_t x) const {
-            if (l == r) return {
-                nodes[static_cast<std::size_t>(p)].parent, nodes[static_cast<std::size_t>(p)].size
-            };
-            std::size_t m = (l + r) / 2;
-            return x <= m ? get(nodes[static_cast<std::size_t>(p)].left, l, m, x) : get(nodes[static_cast<std::size_t>(p)].right, m + 1, r, x);
+            while (l != r) {
+                const Node& node = nodes[static_cast<std::size_t>(p)];
+                const std::size_t m = (l + r) / 2;
+                if (x <= m) {
+                    p = node.left;
+                    r = m;
+                } else {
+                    p = node.right;
+                    l = m + 1;
+                }
+            }
+            return {nodes[static_cast<std::size_t>(p)].parent, nodes[static_cast<std::size_t>(p)].size};
         }
         int set(int p, std::size_t l, std::size_t r, std::size_t x, Value v) {
             int q = static_cast<int>(nodes.size());
@@ -67,10 +76,12 @@ namespace zz_library {
             nodes.push_back({});
             roots.clear();
             roots.push_back(build(0, n - 1));
+            comp_counts.assign(1, static_cast<T>(n));
         }
         void reset() {
             nodes.assign(1, {});
             roots.clear();
+            comp_counts.clear();
             n = 0;
         }
         std::size_t versions() const {
@@ -83,9 +94,19 @@ namespace zz_library {
         bool check(std::size_t version, T x, T y) const {
             return find(version, x) == find(version, y);
         }
+        // Size of x's component in the given version.
+        T count(std::size_t version, T x) const {
+            const T r = find(version, x);
+            return get(roots[version], 0, n - 1, static_cast<std::size_t>(r)).size;
+        }
+        // Number of components in the given version.
+        T components(std::size_t version) const {
+            return comp_counts[version];
+        }
         std::size_t merge(std::size_t version, T x, T y) {
-            T a = root(static_cast<int>(version), x), b = root(static_cast<int>(version), y);
+            T a = find(version, x), b = find(version, y);
             int r = roots[version];
+            T comps = comp_counts[version];
             if (a != b) {
                 Value va = get(r, 0, n - 1, static_cast<std::size_t>(a)), vb = get(r, 0, n - 1, static_cast<std::size_t>(b));
                 if (va.size < vb.size) {
@@ -94,8 +115,10 @@ namespace zz_library {
                 }
                 r = set(r, 0, n - 1, static_cast<std::size_t>(a), {a, static_cast<T>(va.size + vb.size)});
                 r = set(r, 0, n - 1, static_cast<std::size_t>(b), {a, vb.size});
+                --comps;
             }
             roots.push_back(r);
+            comp_counts.push_back(comps);
             return roots.size() - 1;
         }
     };

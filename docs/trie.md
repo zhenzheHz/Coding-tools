@@ -10,11 +10,11 @@ includes `trie.hpp`.
 #include <trie>
 
 int main() {
-    zz_library::trie<> words;
+    zzlib::trie<> words;
     words.insert("apple");
     std::size_t matches = words.prefix_count("app");
 
-    zz_library::binary_trie<unsigned> values;
+    zzlib::binary_trie<unsigned> values;
     values.insert(5);
     values.insert(10);
     unsigned best_xor = values.max_xor(7);
@@ -23,7 +23,7 @@ int main() {
 
 ## Types and namespace
 
-The header provides two types in `zz_library`:
+The header provides two types in `zzlib`:
 
 | Type | Stores | Duplicates |
 | --- | --- | --- |
@@ -62,9 +62,12 @@ as a fixed-width bit string of `W` bits, where `W` is the width of `T`.
 | `max_xor(mask)` / `min_xor(mask)` | Return the greatest / least XOR result `mask ^ value` among stored values. | `O(W)` |
 | `count_xor_less(mask, limit)` | Count stored values for which `(mask ^ value) < limit`. | `O(W)` |
 | `order_of_xor(mask, k)` | Return the zero-based k-th smallest XOR result, counting duplicates. | `O(W)` |
+| `xor_all(x)` | Replace every stored value `v` with `v ^ x`. | `O(1)` |
+| `min()` / `max()` / `kth(k)` | Least / greatest / zero-based k-th smallest stored value. | `O(W)` |
+| `reserve(n)` | Reserve nodes for about `n` insertions. | `O(nW)` |
 | `size()` / `empty()` | Return the number of stored values / whether the trie is empty. | `O(1)` |
 
-The XOR queries return the XOR result, not the stored value. `max_xor` and
-`min_xor` throw `std::out_of_range` on an empty trie. `order_of_xor` throws
+The XOR queries return the XOR result, not the stored value. `max_xor`,
+`min_xor`, `min`, and `max` throw `std::out_of_range` on an empty trie. `order_of_xor` and `kth` throw
 when `k >= size()`. Erased paths remain allocated, so storage follows the
 maximum trie size reached.

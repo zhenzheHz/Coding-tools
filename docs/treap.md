@@ -10,10 +10,10 @@ Include `<bits/stdc++.h>` before the library. The extensionless header
 #include <treap>
 
 int main() {
-    zz_library::treap<int> sequence({4, 1, 3});
+    zzlib::treap<int> sequence({4, 1, 3});
     sequence.reverse(0, 2);
 
-    zz_library::treap<int, zz_library::ordered> ordered;
+    zzlib::treap<int, zzlib::ordered> ordered;
     ordered.insert(7);
     ordered.insert(2);
     int smallest = *ordered.find_by_order(0);
@@ -22,9 +22,9 @@ int main() {
 
 ## Template parameters and namespace
 
-The public type is `zz_library::treap<T, Mode>`. `T` is the stored value type;
-`Mode` defaults to `zz_library::implicit` and can be set to
-`zz_library::ordered`. The class and mode tags are in `zz_library`.
+The public type is `zzlib::treap<T, Mode>`. `T` is the stored value type;
+`Mode` defaults to `zzlib::implicit` and can be set to
+`zzlib::ordered`. The class and mode tags are in `zzlib`.
 
 | Mode | Behavior |
 | --- | --- |
@@ -36,7 +36,7 @@ The public type is `zz_library::treap<T, Mode>`. `T` is the stored value type;
 Both modes use randomized priorities. Operations that follow or modify a tree
 path take expected `O(log n)` time and can take `O(n)` in the worst case. Set
 `set_seed(seed)` once before inserting values if deterministic priorities are
-needed. With `LOCAL`, invalid positions and intervals are checked, and
+needed. With `LOCAL` or `ZZ_LIBRARY_DEBUG`, invalid positions and intervals are checked, and
 invalidated iterators are detected.
 
 ## `implicit` - sequence treap
@@ -49,7 +49,7 @@ Positions and interval endpoints are zero-based; intervals are closed `[l, r]`.
 | `at(i)` / `operator[](i)` | Read one element. | Expected `O(log n)` |
 | `set(i, x)` | Replace one element. | Expected `O(log n)` |
 | `insert(i, x)` / `erase(i)` | Insert before position `i` / erase the element at `i`. | Expected `O(log n)` |
-| `erase_interval(l, r)` | Erase a closed interval. | Expected `O(log n + k)` for `k` erased elements |
+| `erase(l, r)` | Erase a closed interval. | Expected `O(log n + k)` for `k` erased elements |
 | `push_front(x)` / `push_back(x)`; `pop_front()` / `pop_back()` | Insert or remove at either end. | Expected `O(log n)` |
 | `front()` / `back()` | Read the first / last value. | Expected `O(log n)` |
 | `reverse(l, r)` | Reverse a closed interval. | Expected `O(log n)` |
@@ -78,7 +78,7 @@ in ascending order, including duplicates.
 | --- | --- | --- |
 | `init(values)` | Replace contents from a vector. | Expected `O(n log n)` |
 | `insert(x)` | Insert one occurrence. | Expected `O(log n)` |
-| `erase_one(x)` / `erase_all(x)` | Remove one / all occurrences; return whether/how many were removed. | Expected `O(log n)` |
+| `erase(x)` / `erase_all(x)` | Remove one / all occurrences; return whether/how many were removed. | Expected `O(log n)` |
 | `find(x)` / `contains(x)` / `count(x)` | Find an occurrence / test membership / count duplicates. | Expected `O(log n)` |
 | `lower_bound(x)` / `upper_bound(x)` | Iterator to first value not less than / greater than `x`. | Expected `O(log n)` |
 | `find_by_order(k)` | Iterator to zero-based k-th smallest value, or `end()` if out of range. | Expected `O(log n)` |
@@ -89,5 +89,7 @@ in ascending order, including duplicates.
 
 `find_by_order` uses a zero-based rank and returns `end()` when the rank is out
 of range. `order_of_key(x)` counts duplicates strictly below `x`. Structural
-updates invalidate iterators; with `LOCAL`, dereferencing an invalidated
-iterator is checked.
+updates invalidate iterators; with `LOCAL` or `ZZ_LIBRARY_DEBUG`, dereferencing
+an invalidated iterator is checked. Iterators of both modes are bidirectional
+iterators, so `std::distance`, `std::vector(t.begin(), t.end())` and the other
+standard algorithms accept them.

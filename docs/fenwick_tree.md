@@ -10,17 +10,17 @@ Include `<bits/stdc++.h>` before the library. The extensionless header
 #include <fenwick>
 
 int main() {
-    zz_library::fenwick_tree<long long> fw;
+    zzlib::fenwick_tree<long long> fw;
     fw.init({2, 5, 1, 4});
-    fw.update(1, 3, 2);
+    fw.add(1, 3, 2);
     long long answer = fw.query(0, 3);
 }
 ```
 
 ## Template parameter and namespace
 
-The public type is `zz_library::fenwick_tree<T>`. `T` is the stored value and
-sum type. The class is in the `zz_library` namespace.
+The public type is `zzlib::fenwick_tree<T>`. `T` is the stored value and
+sum type. The class is in the `zzlib` namespace.
 
 ## Shared conventions
 
@@ -34,12 +34,18 @@ sum type. The class is in the `zz_library` namespace.
 
 | Method | Description | Complexity |
 | --- | --- | --- |
-| `init(const std::vector<T>& values)` | Build from the initial sequence using a linear Fenwick build. | `O(n)` |
+| `fenwick_tree(n)` / `init(n)` | Build `n` zeros. | `O(n)` |
+| `fenwick_tree(values)` / `init(const std::vector<T>& values)` | Build from the initial sequence using a linear Fenwick build. | `O(n)` |
 | `set(i, value)` | Assign `a[i] = value`. | `O(log n)` |
 | `add(i, value)` | Add `value` to `a[i]`. | `O(log n)` |
-| `update(l, r, value)` | Add `value` to every element in `[l, r]`. | `O(log n)` |
+| `add(l, r, value)` | Add `value` to every element in `[l, r]`. | `O(log n)` |
+| `get(i)` | Return the current `a[i]`. Walks one array only. | `O(log n)` |
+| `prefix(i)` | Return the sum of `a[0..i]` (closed); `-1 <= i < n`, and `prefix(-1)` is `0`. | `O(log n)` |
 | `query(l, r)` | Return the sum of `[l, r]`. | `O(log n)` |
+| `lower_bound(target)` | Smallest `i` with sum of `[0, i]` `>= target`, or `size()` if none. All values must be non-negative. | `O(log n)` |
+| `size()` / `empty()` | Return the length / whether it is zero. | `O(1)` |
 
-`set` reads the current point value, then applies the difference as a point
-range-add. The structure stores no separate array of point values. Storage is
-`O(n)`.
+`set` reads the current point value with `get`, then applies the difference as
+a point range-add. The structure stores no separate array of point values. The
+two Fenwick arrays are interleaved in one vector, so each step of a walk reads a
+single cache line. Storage is `O(n)`.

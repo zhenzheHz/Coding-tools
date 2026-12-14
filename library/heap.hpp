@@ -1,7 +1,9 @@
 #ifndef ZZ_LIBRARY_HEAP_HPP
 #define ZZ_LIBRARY_HEAP_HPP
 
-namespace zz_library {
+#include "core/config.hpp"
+
+namespace zzlib {
 
 struct minimum {};
 struct maximum {};
@@ -150,28 +152,25 @@ class binomial_heap {
     void link(node* child, node* parent) {
         child->parent = parent; child->sibling = parent->child; parent->child = child; ++parent->degree;
     }
+    // Like adding binary numbers: one slot per degree, equal degrees link and carry.
     void merge_roots(std::vector<node*>& other) {
-        std::vector<node*> merged;
-        merged.reserve(roots_.size() + other.size());
-        std::size_t i = 0, j = 0;
-        while (i < roots_.size() || j < other.size()) {
-            if (j == other.size() || (i < roots_.size() && roots_[i]->degree < other[j]->degree)) merged.push_back(roots_[i++]);
-            else merged.push_back(other[j++]);
-        }
-        roots_.swap(merged);
-        other.clear();
-        if (roots_.size() < 2) return;
-        std::size_t prev = 0, cur = 0;
-        while (cur + 1 < roots_.size()) {
-            if (roots_[cur]->degree != roots_[cur + 1]->degree || (cur + 2 < roots_.size() && roots_[cur + 2]->degree == roots_[cur]->degree)) { ++cur; continue; }
-            if (order_.before(roots_[cur + 1]->value, roots_[cur]->value)) {
-                node* a = roots_[cur]; node* b = roots_[cur + 1]; link(a, b); roots_[cur] = b; roots_.erase(roots_.begin() + cur + 1);
-            } else {
-                link(roots_[cur + 1], roots_[cur]); roots_.erase(roots_.begin() + cur + 1);
+        std::vector<node*> slots;
+        auto add = [&](node* x) {
+            while (true) {
+                const std::size_t d = x->degree;
+                if (d >= slots.size()) slots.resize(d + 1, nullptr);
+                if (!slots[d]) { slots[d] = x; return; }
+                node* y = slots[d];
+                slots[d] = nullptr;
+                if (order_.before(x->value, y->value)) link(y, x);
+                else { link(x, y); x = y; }
             }
-            prev = cur;
-            (void)prev;
-        }
+        };
+        for (node* p : roots_) add(p);
+        for (node* p : other) add(p);
+        other.clear();
+        roots_.clear();
+        for (node* p : slots) if (p) roots_.push_back(p);
     }
     static void destroy(node* p) {
         while (p) { node* next = p->sibling; destroy(p->child); delete p; p = next; }
@@ -224,6 +223,7 @@ class pairing_heap {
         T value;
         node* child = nullptr;
         node* sibling = nullptr;
+        node* prev = nullptr;  // Parent for a first child, otherwise the left sibling.
         template<class... Args> explicit node(Args&&... args) : value(std::forward<Args>(args)...) {}
     };
     using order_type = heap_order<T, Compare, false>;
@@ -234,31 +234,45 @@ class pairing_heap {
         if (!a) return b;
         if (!b) return a;
         if (order_.before(b->value, a->value)) std::swap(a, b);
-        b->sibling = a->child; a->child = b;
+        b->sibling = a->child;
+        if (a->child) a->child->prev = b;
+        b->prev = a;
+        a->child = b;
+        a->sibling = a->prev = nullptr;
         return a;
     }
     node* merge_children(node* first) {
+        if (first) first->prev = nullptr;
         if (!first || !first->sibling) return first;
         std::vector<node*> paired;
         while (first) {
             node* a = first; node* b = a->sibling;
             first = b ? b->sibling : nullptr;
-            a->sibling = nullptr;
-            if (b) { b->sibling = nullptr; paired.push_back(meld(a, b)); }
+            a->sibling = a->prev = nullptr;
+            if (b) { b->sibling = b->prev = nullptr; paired.push_back(meld(a, b)); }
             else paired.push_back(a);
         }
         node* result = nullptr;
         for (std::size_t i = paired.size(); i-- > 0;) result = meld(paired[i], result);
         return result;
     }
+    // Unlink a non-root node (and its subtree) from the tree.
+    static void detach(node* x) {
+        if (x->prev->child == x) x->prev->child = x->sibling;
+        else x->prev->sibling = x->sibling;
+        if (x->sibling) x->sibling->prev = x->prev;
+        x->prev = x->sibling = nullptr;
+    }
     static void destroy(node* p) {
         if (!p) return;
         std::vector<node*> st{p};
         while (!st.empty()) { node* q = st.back(); st.pop_back(); if (q->child) st.push_back(q->child); if (q->sibling) st.push_back(q->sibling); delete q; }
     }
+    node* insert(node* p) { root_ = meld(root_, p); ++size_; return p; }
 public:
     using value_type = T;
     using size_type = std::size_t;
+    using handle_type = void*;
     pairing_heap() = default;
     explicit pairing_heap(const Compare& compare) { order_.compare = compare; }
     pairing_heap(const pairing_heap&) = delete;
@@ -269,12 +283,36 @@ public:
     bool empty() const { return size_ == 0; }
     size_type size() const { return size_; }
     const T& top() const { return root_->value; }
-    void push(const T& value) { root_ = meld(root_, new node(value)); ++size_; }
-    void push(T&& value) { root_ = meld(root_, new node(std::move(value))); ++size_; }
-    template<class... Args> void emplace(Args&&... args) { root_ = meld(root_, new node(std::forward<Args>(args)...)); ++size_; }
+    // push / emplace return a handle for update_key / decrease_key; it stays valid until that element is popped.
+    handle_type push(const T& value) { return insert(new node(value)); }
+    handle_type push(T&& value) { return insert(new node(std::move(value))); }
+    template<class... Args> handle_type emplace(Args&&... args) { return insert(new node(std::forward<Args>(args)...)); }
     void pop() { node* old = root_; root_ = merge_children(old->child); delete old; --size_; }
     void merge(pairing_heap& other) { if (this == &other || other.empty()) return; root_ = meld(root_, other.root_); size_ += other.size_; other.root_ = nullptr; other.size_ = 0; }
     void clear() { destroy(root_); root_ = nullptr; size_ = 0; }
+    // Change the value behind a handle in either direction. Raising priority: O(1);
+    // lowering it: O(log n) amortized.
+    void update_key(handle_type handle, const T& value) {
+        node* x = static_cast<node*>(handle);
+        const bool raised = order_.before(value, x->value);
+        x->value = value;
+        if (raised) {
+            if (x == root_) return;
+            detach(x);
+            root_ = meld(root_, x);
+            return;
+        }
+        node* children = x->child;
+        x->child = nullptr;
+        if (x == root_) root_ = x;
+        else { detach(x); root_ = meld(root_, x); }
+        root_ = meld(root_, merge_children(children));
+    }
+    // Lower the priority of a handle's value (for the default max-heap: make it smaller).
+    void decrease_key(handle_type handle, const T& value) {
+        if (order_.before(value, static_cast<node*>(handle)->value)) throw std::invalid_argument("zzlib::heap<pairing>::decrease_key: new value has higher priority");
+        update_key(handle, value);
+    }
 };
 
 template<class T, class Compare>
@@ -327,7 +365,7 @@ private:
     void cut(node* x, node* p) { p->children.erase(x->sibling); --p->degree; add_root(x); }
     void cascading_cut(node* p) { node* parent = p->parent; if (!parent) return; if (!p->mark) p->mark = true; else { cut(p, parent); cascading_cut(parent); } }
     static void destroy_tree(node* p) { if (!p) return; for (node* child : p->children) destroy_tree(child); delete p; }
-    bool contains(node* target) const {
+    [[maybe_unused]] bool contains(node* target) const {
         std::vector<node*> st(roots_.begin(), roots_.end());
         while (!st.empty()) { node* p = st.back(); st.pop_back(); if (p == target) return true; for (node* child : p->children) st.push_back(child); }
         return false;
@@ -352,15 +390,33 @@ public:
         roots_.erase(old->root_position); delete old; --size_;
         if (roots_.empty()) top_ = nullptr; else consolidate();
     }
-    void decrease_key(handle_type handle, const T& value) {
+    // Change the value behind a handle in either direction.
+    // Raising priority: O(1) amortized. Lowering it: O(log n) amortized (children move to the root list).
+    void update_key(handle_type handle, const T& value) {
         node* target = static_cast<node*>(handle);
-        if (!target || !contains(target)) throw std::invalid_argument("zz_library::heap<fibonacci>::decrease_key: invalid handle");
-        if (order_.before(value, target->value)) throw std::invalid_argument("zz_library::heap<fibonacci>::decrease_key: new value has higher priority");
+#ifdef ZZ_LIBRARY_DEBUG
+        // Validating the handle walks the whole heap, so it only runs in local builds.
+        if (!target || !contains(target)) throw std::invalid_argument("zzlib::heap<fibonacci>::update_key: invalid handle");
+#endif
+        const bool raised = order_.before(value, target->value);
         target->value = value;
         node* parent = target->parent;
-        if (parent && order_.before(target->value, parent->value)) { cut(target, parent); cascading_cut(parent); }
-        if (!top_ || order_.before(target->value, top_->value)) top_ = target;
-        else if (top_ == target) { top_ = nullptr; for (node* p : roots_) if (!top_ || order_.before(p->value, top_->value)) top_ = p; }
+        if (raised) {
+            if (parent && order_.before(target->value, parent->value)) { cut(target, parent); cascading_cut(parent); }
+            if (order_.before(target->value, top_->value)) top_ = target;
+            return;
+        }
+        // Lowered: its children may now outrank it, so they become roots.
+        for (node* child : target->children) add_root(child);
+        target->children.clear();
+        target->degree = 0;
+        if (parent) { cut(target, parent); cascading_cut(parent); }
+        if (top_ == target) consolidate();
+    }
+    // Lower the priority of a handle's value (for the default max-heap: make it smaller).
+    void decrease_key(handle_type handle, const T& value) {
+        if (order_.before(value, static_cast<node*>(handle)->value)) throw std::invalid_argument("zzlib::heap<fibonacci>::decrease_key: new value has higher priority");
+        update_key(handle, value);
     }
     void merge(fibonacci_heap& other) {
         if (this == &other || other.empty()) return;
@@ -587,6 +643,6 @@ public:
     using base::base;
 };
 
-} // namespace zz_library
+} // namespace zzlib
 
 #endif // ZZ_LIBRARY_HEAP_HPP

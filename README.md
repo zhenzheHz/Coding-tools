@@ -79,12 +79,13 @@ The installer asks for the author name used in generated source headers and adds
 | Command | Usage | Description |
 | --- | --- | --- |
 | `mkcpp` | `mkcpp [-t] <filename[.cpp]>` | Creates a source file from `library/default_code.cpp`, adds the author/date header, and records it as the current file. Use `-t` to skip opening an editor. |
-| `mkpy` | `mkpy [-t] <filename[.py]>` | Creates a Python source containing only the author/date code header and records it as the current file. Use `-t` to skip opening an editor. |
-| `rr` | `rr [file]` | Compiles and runs the remembered source, or the specified `.cpp`, `.c`, or `.py` file. A name without an extension is treated as `.cpp`. C++ uses C++17, `-O2`, `-Wall`, `-Wextra`, `-DLOCAL`, and the project library include path; C uses C17; Python uses `${PYTHON:-python3}`. Input redirection is supported. See [the `rr` guide](docs/shell/rr.md). |
+| `mkpy` | `mkpy [-io] <filename[.py]>` | Creates a Python source with the author/date header and records it as the current file. Use `-io` to append `library/default_code_py.py` and skip opening an editor. |
+| `rr` | `rr [-ck] [-san] [file]` | Compiles and runs the remembered source, or the specified `.cpp`, `.c`, or `.py` file. A name without an extension is treated as `.cpp`. C++ uses C++17, `-O2`, `-Wall`, `-Wextra`, `-DLOCAL`, and the project library include path; C uses C17; Python uses `${PYTHON:-python3}`. `-ck` enables STL bounds checking (`-D_GLIBCXX_DEBUG`); `-san` enables AddressSanitizer and UndefinedBehaviorSanitizer. Input redirection is supported. See [the `rr` guide](docs/shell/rr.md). |
 | `ccb` | `ccb [file.cpp]` | Preprocesses source for an online judge. It copies the result to the clipboard when a clipboard utility is available. Redirect stdout to save it to a file. |
 | `mkt` | `mkt [test-number]` | Interactively saves input and expected output as numbered test files. Press `Ctrl-D` to finish each entry. |
-| `sb` | `sb [file.cpp]` | Runs every matching test pair, compares output, and reports one result per test. Program and compiler stderr are suppressed. |
+| `sb` | `sb [-ck] [-e] [-t seconds] [file]` | Runs every matching test pair for a `.cpp` or `.py` source and reports one result and running time per test, including `Time Limit Exceeded` (default limit 5 s). Trailing whitespace is ignored unless `-e` is given. Compiler errors are shown; program stderr is hidden. See [the `sb` guide](docs/shell/sb.md). |
 | `ff` | `ff` | Forgets the remembered source and, after confirmation, deletes its matching test files while keeping the source. |
+| `pch` | `pch build\|status\|clean` | Manages the precompiled `<bits/stdc++.h>` that `rr` and `sb` build and use automatically, making C++ compiles about 2–3 times faster. See [the `pch` guide](docs/shell/pch.md). |
 | `codeheader` | `codeheader` | Prints the standard author/date header used by `mkcpp`. |
 
 ### Examples
@@ -99,7 +100,7 @@ sb
 ccb A.cpp > A_precompiled.cpp
 ```
 
-`mkt` creates `A_test01.in` and `A_test01.out`, then increments the number for subsequent pairs. `sb` displays results such as `01 > Accepted.`.
+`mkt` creates `A_test01.in` and `A_test01.out`, then increments the number for subsequent pairs. `sb` displays results such as `01 > Accepted. (12 ms)`.
 
 ## Documentation
 
@@ -113,6 +114,7 @@ ccb A.cpp > A_precompiled.cpp
 | `mkcpp` | Create a C++ source file from the shared template. | [Usage](docs/shell/mkcpp.md) |
 | `mkpy` | Create a Python source file with the author/date header. | [Usage](docs/shell/mkpy.md) |
 | `mkt` | Save an input/output test pair. | [Usage](docs/shell/mkt.md) |
+| `pch` | Manage the precompiled `<bits/stdc++.h>`. | [Usage](docs/shell/pch.md) |
 | `rr` | Compile and run C/C++ or run Python. | [Usage](docs/shell/rr.md) |
 | `sb` | Run saved tests and compare expected output. | [Usage](docs/shell/sb.md) |
 
@@ -146,10 +148,21 @@ ccb A.cpp > A_precompiled.cpp
 | --- | --- | --- |
 | 128-bit Integers | `<int128>` | [Documentation](docs/int128.md) |
 | Complex Numbers | `<complex_number>` | [Documentation](docs/complex_number.md) |
+| Matrices (product, power, det, inverse, linear systems, min-plus) | `<matrix>` | [Documentation](docs/matrix.md) |
+| Modular Integers and Combinatorics | `<modint>` | [Documentation](docs/modint.md) |
+| Number Theory (sieve, Miller-Rabin, Pollard rho, CRT) | `<number_theory>` | [Documentation](docs/number_theory.md) |
+
+### Strings
+
+| Topic | Header | Guide |
+| --- | --- | --- |
+| KMP, Z-function, rolling hash, suffix array, Manacher | `<string_toolkit>` | [Documentation](docs/string_toolkit.md) |
 
 ### Graph
 
-Graph library documentation will be listed here as it is added.
+| Topic | Header | Guide |
+| --- | --- | --- |
+| LCA, Dijkstra, topological sort, SCC | `<graph>` | [Documentation](docs/graph.md) |
 
 Printable PDF references may be added under [`docs/`](docs/) separately.
 

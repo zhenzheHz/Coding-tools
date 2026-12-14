@@ -3,7 +3,7 @@
 
 #include "core.hpp"
 
-namespace zz_library {
+namespace zzlib {
 
 // Segment tree over compressed elementary intervals. Leaf i represents
 // [coordinates[i], coordinates[i + 1]).
@@ -51,7 +51,7 @@ public:
 #ifdef ZZ_LIBRARY_DEBUG
         for (std::size_t i = 1; i < boundaries.size(); ++i) {
             if (!(boundaries[i - 1] < boundaries[i])) {
-                throw std::invalid_argument("zz_library::Segment_tree< T, coverage >::init: boundaries must be strictly increasing");
+                throw std::invalid_argument("zzlib::Segment_tree< T, coverage >::init: boundaries must be strictly increasing");
             }
         }
 #endif
@@ -62,14 +62,29 @@ public:
     }
 
     // Add delta coverage to compressed elementary intervals [left, right].
-    void update(int left, int right, int delta) {
+    void add(int left, int right, int delta) {
 #ifdef ZZ_LIBRARY_DEBUG
         if (left < 0 || right >= interval_count || left > right) {
-            throw std::out_of_range("zz_library::Segment_tree< T, coverage >::update: invalid interval");
+            throw std::out_of_range("zzlib::Segment_tree< T, coverage >::update: invalid interval");
         }
 #endif
         if (interval_count == 0 || left > right) return;
         update_rec(1, 0, interval_count - 1, left, right, delta);
+    }
+
+    // Add delta coverage to [x1, x2) in real coordinates; x1 and x2 must be boundaries.
+    void add_segment(const T& x1, const T& x2, int delta) {
+        const int left = static_cast<int>(std::lower_bound(coordinates.begin(), coordinates.end(), x1) - coordinates.begin());
+        const int right = static_cast<int>(std::lower_bound(coordinates.begin(), coordinates.end(), x2) - coordinates.begin()) - 1;
+#ifdef ZZ_LIBRARY_DEBUG
+        const auto is_boundary = [&](const T& x, int i) {
+            return i >= 0 && i < static_cast<int>(coordinates.size()) && !(coordinates[static_cast<std::size_t>(i)] < x) && !(x < coordinates[static_cast<std::size_t>(i)]);
+        };
+        if (!is_boundary(x1, left) || !is_boundary(x2, right + 1)) {
+            throw std::invalid_argument("zzlib::Segment_tree< T, coverage >::add_segment: x1 and x2 must be boundaries");
+        }
+#endif
+        if (left <= right) add(left, right, delta);
     }
 
     T query_covered_length() const {
@@ -85,6 +100,6 @@ public:
     }
 };
 
-} // namespace zz_library
+} // namespace zzlib
 
 #endif // ZZ_LIBRARY_SEG_TREE_COVERAGE_HPP

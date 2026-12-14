@@ -33,6 +33,6 @@ When `<fast>` is included first, `<slow>` detects its `cin` and `cout` macros an
 
 `chmin(value, candidate)` and `chmax(value, candidate)` update the first argument when the candidate is smaller or larger, respectively, and return whether it changed.
 
-`<slow>` always includes `debug.hpp`. With `LOCAL` defined, the debug printer, struct printer, and recursion tracer are enabled. Without `LOCAL`, debug macros expand to no-ops, while `trace_return(value)` remains a normal `return value` so the program keeps its behavior. See [Debugging Utilities](debugging.md) for supported values and examples.
+`<slow>` always includes `debug.hpp`. With `LOCAL` defined, the debug printer, struct printer, and recursion tracer are enabled. Without `LOCAL`, debug macros expand to no-ops, while `TRACE_RET(value)` remains a normal `return value` so the program keeps its behavior. See [Debugging Utilities](debugging.md) for supported values and examples.
 
 The stream operators read vectors element-by-element and pairs in member order. They write vectors with a trailing space after each element and pairs separated by one space.

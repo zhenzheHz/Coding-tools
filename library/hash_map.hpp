@@ -1,30 +1,23 @@
 #ifndef ZZ_LIBRARY_HASH_MAP_HPP
 #define ZZ_LIBRARY_HASH_MAP_HPP
 
-namespace zz_library {
+#include "core/hash.hpp"
+#include "core/traits.hpp"
+
+namespace zzlib {
 
 namespace detail {
 
-inline std::uint64_t splitmix64(std::uint64_t x) {
-    x += 0x9e3779b97f4a7c15ULL;
-    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
-    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
-    return x ^ (x >> 31);
+inline std::uint64_t hash_seed() {
+    static const std::uint64_t seed = random_seed();
+    return seed;
 }
 
-inline std::uint64_t hash_seed() {
-    static const std::uint64_t seed = [] {
-        std::uint64_t x = std::chrono::steady_clock::now().time_since_epoch().count();
-        try {
-            std::random_device rd;
-            x ^= static_cast<std::uint64_t>(rd()) << 32;
-            x ^= static_cast<std::uint64_t>(rd());
-        } catch (...) {}
-        static int anchor;
-        x ^= reinterpret_cast<std::uintptr_t>(&anchor);
-        return splitmix64(x);
-    }();
-    return seed;
+// Every container gets its own seed. With a shared seed, copying one map into
+// another by iteration feeds keys in hash order, which can build long clusters.
+inline std::uint64_t container_seed() {
+    static std::uint64_t counter = 0;
+    return splitmix64(hash_seed() + (++counter) * 0x9e3779b97f4a7c15ULL);
 }
 
 template<class T>
@@ -44,7 +37,18 @@ inline std::uint64_t hash_sequence_begin(std::uint64_t seed, std::size_t size) {
 }
 
 inline std::uint64_t hash_append(std::uint64_t h, std::uint64_t x) {
-    return splitmix64(h + x);
+    return hash_combine(h, x);
+}
+
+// 128-bit integers are hashed as two 64-bit halves, so the high half is not lost.
+template<class I>
+std::uint64_t hash_integer(I x) {
+    if constexpr (is_int128_v<I>) {
+        const auto u = static_cast<__uint128_t>(x);
+        return hash_combine(static_cast<std::uint64_t>(u), static_cast<std::uint64_t>(u >> 64));
+    } else {
+        return static_cast<std::uint64_t>(x);
+    }
 }
 
 template<class Tuple, std::size_t... I>
@@ -69,9 +73,9 @@ struct default_hash {
 };
 
 template<class K>
-struct default_hash<K, std::enable_if_t<std::is_integral_v<K>>> {
+struct default_hash<K, std::enable_if_t<detail::is_integer_v<K>>> {
     std::uint64_t operator()(K key, std::uint64_t seed) const {
-        return detail::splitmix64(static_cast<std::uint64_t>(key) ^ seed);
+        return detail::splitmix64(detail::hash_integer(key) ^ seed);
     }
 };
 
@@ -83,22 +87,46 @@ struct default_hash<K, std::enable_if_t<std::is_enum_v<K>>> {
     }
 };
 
+// std::hash for strings is an unseeded Murmur variant with known
+// seed-independent collisions, so strings always use this seeded hash.
+template<>
+struct default_hash<std::string_view> {
+    // 128-bit multiply, folded: one multiply mixes 16 input bytes.
+    static std::uint64_t mum(std::uint64_t a, std::uint64_t b) {
+        const unsigned __int128 r = static_cast<unsigned __int128>(a) * b;
+        return static_cast<std::uint64_t>(r) ^ static_cast<std::uint64_t>(r >> 64);
+    }
+
+    std::uint64_t operator()(std::string_view s, std::uint64_t seed) const {
+        // Both multiplicands carry secret seed material, so an attacker cannot
+        // force a zero factor (the classic weakness of multiply-mix hashes).
+        const std::uint64_t k1 = seed ^ 0xa0761d6478bd642fULL;
+        const std::uint64_t k2 = ((seed << 32) | (seed >> 32)) ^ 0xe7037ed1a0b428dbULL;
+        const char* p = s.data();
+        std::size_t n = s.size();
+        std::uint64_t h = detail::splitmix64(seed ^ static_cast<std::uint64_t>(n));
+        std::uint64_t a, b;
+        for (; n > 16; p += 16, n -= 16) {
+            std::memcpy(&a, p, 8);
+            std::memcpy(&b, p + 8, 8);
+            h = mum(a ^ k1 ^ h, b ^ k2);
+        }
+        a = b = 0;
+        if (n > 8) {
+            std::memcpy(&a, p, 8);
+            std::memcpy(&b, p + 8, n - 8);
+        } else {
+            std::memcpy(&a, p, n);
+        }
+        h = mum(a ^ k1 ^ h, b ^ k2);
+        return detail::splitmix64(h);
+    }
+};
+
 template<>
 struct default_hash<std::string> {
     std::uint64_t operator()(const std::string& s, std::uint64_t seed) const {
-        std::uint64_t h = detail::hash_sequence_begin(seed, s.size());
-        std::size_t i = 0;
-        for (; i + 8 <= s.size(); i += 8) {
-            std::uint64_t x = 0;
-            std::memcpy(&x, s.data() + i, 8);
-            h = detail::hash_append(h, x);
-        }
-        if (i < s.size()) {
-            std::uint64_t x = 0;
-            std::memcpy(&x, s.data() + i, s.size() - i);
-            h = detail::hash_append(h, x);
-        }
-        return h;
+        return default_hash<std::string_view>{}(s, seed);
     }
 };
 
@@ -185,12 +213,52 @@ namespace detail {
 
 template<class T>
 std::uint64_t hash_element(const T& x, std::uint64_t seed) {
-    if constexpr (std::is_integral_v<T>) return static_cast<std::uint64_t>(x);
+    if constexpr (is_integer_v<T>) return hash_integer(x);
     else if constexpr (std::is_enum_v<T>) {
         using U = std::underlying_type_t<T>;
         return static_cast<std::uint64_t>(static_cast<U>(x));
     } else return default_hash<T>{}(x, seed);
 }
+
+}
+
+namespace detail {
+
+// Eight control bytes are probed at once with plain 64-bit arithmetic (SWAR),
+// so this works the same on x86 and ARM without SSE intrinsics.
+struct ctrl_group {
+    static constexpr std::size_t width = 8;
+    static constexpr std::uint64_t lsbs = 0x0101010101010101ULL;
+    static constexpr std::uint64_t msbs = 0x8080808080808080ULL;
+
+    static std::uint64_t load(const std::uint8_t* p) {
+        std::uint64_t x;
+        std::memcpy(&x, p, sizeof(x));
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+        x = __builtin_bswap64(x);
+#endif
+        return x;
+    }
+
+    // High bit set in every byte equal to h2. May report false positives, but
+    // only on full slots, and every candidate is confirmed by comparing keys.
+    static std::uint64_t match(std::uint64_t group, std::uint8_t h2) {
+        const std::uint64_t x = group ^ (lsbs * h2);
+        return (x - lsbs) & ~x & msbs;
+    }
+
+    static std::uint64_t match_empty(std::uint64_t group) {
+        return group & (~group << 6) & msbs;
+    }
+
+    static std::uint64_t match_empty_or_deleted(std::uint64_t group) {
+        return group & (~group << 7) & msbs;
+    }
+
+    static std::size_t lowest(std::uint64_t mask) {
+        return static_cast<std::size_t>(__builtin_ctzll(mask)) >> 3;
+    }
+};
 
 }
 
@@ -202,120 +270,153 @@ class hash_map {
     static_assert(std::is_nothrow_swappable_v<KeyEqual>, "hash_map requires nothrow swappable KeyEqual.");
 
     using value_type_impl = std::pair<K, V>;
-    using storage_type = std::aligned_storage_t<sizeof(value_type_impl), alignof(value_type_impl)>;
+    using group = detail::ctrl_group;
+    using allocator = std::allocator<value_type_impl>;
 
-    struct Slot {
-        storage_type storage;
-        std::uint64_t hash = 0;
-        std::uint8_t ctrl = 0x80;
-    };
-
+    // Control byte per slot: EMPTY, DELETED, or the top 7 hash bits of a full slot.
+    // The first group-1 bytes are mirrored after the end so any 8-byte window
+    // starting inside the table can be loaded without wrapping.
     static constexpr std::uint8_t EMPTY = 0x80;
     static constexpr std::uint8_t DELETED = 0xFE;
     static constexpr std::size_t MIN_CAPACITY = 16;
 
     Hash hash_;
     KeyEqual equal_;
-    std::uint64_t seed_ = detail::hash_seed();
-    std::unique_ptr<Slot[]> slots_;
+    std::uint64_t seed_ = detail::container_seed();
+    std::uint8_t* ctrl_ = nullptr;
+    value_type_impl* slots_ = nullptr;
     std::size_t capacity_ = 0;
     std::size_t size_ = 0;
+    // Inserts into EMPTY slots still allowed before a rehash; tombstones count against it.
     std::size_t growth_left_ = 0;
 
-    static std::size_t threshold(std::size_t cap) { return cap / 5 * 3 + cap % 5 * 3 / 5; }
+    // Maximum load factor 7/8.
+    static std::size_t threshold(std::size_t cap) { return cap - cap / 8; }
 
     static std::size_t normalize_capacity(std::size_t n) {
         std::size_t cap = MIN_CAPACITY;
         while (threshold(cap) < n) {
-            if (cap > std::numeric_limits<std::size_t>::max() / 2) throw std::length_error("hash_map capacity overflow");
+            if (cap > std::numeric_limits<std::size_t>::max() / 4) throw std::length_error("hash_map capacity overflow");
             cap <<= 1;
         }
         return cap;
     }
 
-    value_type_impl* value(std::size_t i) {
-        return std::launder(reinterpret_cast<value_type_impl*>(&slots_[i].storage));
-    }
+    static std::uint8_t h2_of(std::uint64_t h) { return static_cast<std::uint8_t>(h >> 57); }
 
-    const value_type_impl* value(std::size_t i) const {
-        return std::launder(reinterpret_cast<const value_type_impl*>(&slots_[i].storage));
-    }
+    value_type_impl* value(std::size_t i) { return slots_ + i; }
+    const value_type_impl* value(std::size_t i) const { return slots_ + i; }
+    bool is_full(std::size_t i) const { return ctrl_[i] < EMPTY; }
 
     std::uint64_t get_hash(const K& key) const {
         if constexpr (std::is_same_v<Hash, default_hash<K>>) return hash_(key, seed_);
         else return detail::splitmix64(static_cast<std::uint64_t>(hash_(key)) ^ seed_);
     }
 
-    std::size_t find_index(const K& key, std::uint64_t h) const {
-        if (!capacity_) return 0;
-        std::size_t i = h & (capacity_ - 1);
-        std::uint8_t h2 = static_cast<std::uint8_t>(h >> 57);
-        for (std::size_t step = 0; step < capacity_; ++step, i = (i + 1) & (capacity_ - 1)) {
-            std::uint8_t c = slots_[i].ctrl;
-            if (c == EMPTY) return capacity_;
-            if (c == h2 && slots_[i].hash == h && equal_(value(i)->first, key)) return i;
-        }
-        return capacity_;
+    static void set_ctrl(std::uint8_t* ctrl, std::size_t capacity, std::size_t i, std::uint8_t c) {
+        ctrl[i] = c;
+        if (i < group::width - 1) ctrl[capacity + i] = c;
     }
 
-    std::pair<std::size_t, bool> locate_insert(const K& key, std::uint64_t h) const {
-        std::size_t i = h & (capacity_ - 1), first_deleted = capacity_;
-        std::uint8_t h2 = static_cast<std::uint8_t>(h >> 57);
-        for (std::size_t step = 0; step < capacity_; ++step, i = (i + 1) & (capacity_ - 1)) {
-            std::uint8_t c = slots_[i].ctrl;
-            if (c == EMPTY) return {first_deleted == capacity_ ? i : first_deleted, false};
-            if (c == DELETED) {
-                if (first_deleted == capacity_) first_deleted = i;
-            } else if (c == h2 && slots_[i].hash == h && equal_(value(i)->first, key)) return {i, true};
+    // Quadratic probing over groups; visits every group when capacity is a power of two.
+    static std::size_t find_free(const std::uint8_t* ctrl, std::size_t capacity, std::uint64_t h) {
+        const std::size_t mask = capacity - 1;
+        std::size_t pos = h & mask;
+        for (std::size_t step = group::width;; step += group::width) {
+            const std::uint64_t m = group::match_empty_or_deleted(group::load(ctrl + pos));
+            if (m) return (pos + group::lowest(m)) & mask;
+            pos = (pos + step) & mask;
         }
-        return {first_deleted, false};
+    }
+
+    std::size_t find_index(const K& key, std::uint64_t h) const {
+        if (!capacity_) return 0;
+        const std::size_t mask = capacity_ - 1;
+        const std::uint8_t h2 = h2_of(h);
+        std::size_t pos = h & mask;
+        for (std::size_t step = group::width;; step += group::width) {
+            const std::uint64_t g = group::load(ctrl_ + pos);
+            for (std::uint64_t m = group::match(g, h2); m; m &= m - 1) {
+                const std::size_t i = (pos + group::lowest(m)) & mask;
+                if (equal_(slots_[i].first, key)) return i;
+            }
+            if (group::match_empty(g)) return capacity_;
+            pos = (pos + step) & mask;
+        }
+    }
+
+    void release() noexcept {
+        if (!capacity_) return;
+        for (std::size_t i = 0; i < capacity_; ++i) if (is_full(i)) slots_[i].~value_type_impl();
+        allocator().deallocate(slots_, capacity_);
+        delete[] ctrl_;
+        ctrl_ = nullptr;
+        slots_ = nullptr;
     }
 
     void rehash(std::size_t new_capacity) {
-        std::unique_ptr<Slot[]> next(new Slot[new_capacity]);
-        for (std::size_t i = 0; i < capacity_; ++i) if (slots_[i].ctrl < EMPTY) {
-            std::size_t p = slots_[i].hash & (new_capacity - 1);
-            while (next[p].ctrl != EMPTY) p = (p + 1) & (new_capacity - 1);
-            new (&next[p].storage) value_type_impl(std::move(*value(i)));
-            next[p].hash = slots_[i].hash;
-            next[p].ctrl = slots_[i].ctrl;
-            value(i)->~value_type_impl();
+        std::unique_ptr<std::uint8_t[]> ctrl(new std::uint8_t[new_capacity + group::width]);
+        std::fill_n(ctrl.get(), new_capacity + group::width, EMPTY);
+        value_type_impl* slots = allocator().allocate(new_capacity);
+        for (std::size_t i = 0; i < capacity_; ++i) if (is_full(i)) {
+            const std::uint64_t h = get_hash(slots_[i].first);
+            const std::size_t p = find_free(ctrl.get(), new_capacity, h);
+            new (slots + p) value_type_impl(std::move(slots_[i]));
+            slots_[i].~value_type_impl();
+            set_ctrl(ctrl.get(), new_capacity, p, h2_of(h));
         }
-        slots_ = std::move(next);
+        if (capacity_) {
+            allocator().deallocate(slots_, capacity_);
+            delete[] ctrl_;
+        }
+        ctrl_ = ctrl.release();
+        slots_ = slots;
         capacity_ = new_capacity;
         growth_left_ = threshold(capacity_) - size_;
     }
 
-    void ensure_capacity() {
+    void grow() {
         if (!capacity_) rehash(MIN_CAPACITY);
+        // Mostly tombstones: clean up in place instead of doubling.
+        else if (size_ * 2 < threshold(capacity_)) rehash(capacity_);
+        else {
+            if (capacity_ > std::numeric_limits<std::size_t>::max() / 4) throw std::length_error("hash_map capacity overflow");
+            rehash(capacity_ * 2);
+        }
     }
 
     template<class KeyArg, class... Args>
     std::pair<std::size_t, bool> emplace_impl(KeyArg&& key, Args&&... args) {
-        ensure_capacity();
-        std::uint64_t h = get_hash(key);
-        auto [p, found] = locate_insert(key, h);
-        if (found) return {p, false};
-        if (p == capacity_ || (slots_[p].ctrl == EMPTY && growth_left_ == 0)) {
-            if (size_ < threshold(capacity_)) rehash(capacity_);
-            else {
-                if (capacity_ > std::numeric_limits<std::size_t>::max() / 2) throw std::length_error("hash_map capacity overflow");
-                rehash(capacity_ * 2);
-            }
-            std::tie(p, found) = locate_insert(key, h);
-            if (found) return {p, false};
+        const std::uint64_t h = get_hash(key);
+        std::size_t p = find_index(key, h);
+        if (p != capacity_) return {p, false};
+        if (!capacity_) grow();
+        p = find_free(ctrl_, capacity_, h);
+        if (growth_left_ == 0 && ctrl_[p] == EMPTY) {
+            grow();
+            p = find_free(ctrl_, capacity_, h);
         }
-        bool was_empty = slots_[p].ctrl == EMPTY;
-        new (&slots_[p].storage) value_type_impl(std::piecewise_construct, std::forward_as_tuple(std::forward<KeyArg>(key)), std::forward_as_tuple(std::forward<Args>(args)...));
-        slots_[p].hash = h;
-        slots_[p].ctrl = static_cast<std::uint8_t>(h >> 57);
+        new (slots_ + p) value_type_impl(std::piecewise_construct, std::forward_as_tuple(std::forward<KeyArg>(key)), std::forward_as_tuple(std::forward<Args>(args)...));
+        if (ctrl_[p] == EMPTY) --growth_left_;
+        set_ctrl(ctrl_, capacity_, p, h2_of(h));
         ++size_;
-        if (was_empty) --growth_left_;
         return {p, true};
     }
 
-    void destroy_all() noexcept {
-        for (std::size_t i = 0; i < capacity_; ++i) if (slots_[i].ctrl < EMPTY) value(i)->~value_type_impl();
+    void erase_at(std::size_t i) {
+        slots_[i].~value_type_impl();
+        --size_;
+        // If every 8-slot window containing i also contains an EMPTY slot, no
+        // probe ever passed over i, so it can become EMPTY instead of a tombstone.
+        const std::size_t mask = capacity_ - 1;
+        const std::uint64_t before = group::match_empty(group::load(ctrl_ + ((i - group::width) & mask)));
+        const std::uint64_t after = group::match_empty(group::load(ctrl_ + i));
+        const bool never_full = before && after &&
+            (group::lowest(after) + (static_cast<std::size_t>(__builtin_clzll(before)) >> 3)) < group::width;
+        if (never_full) {
+            set_ctrl(ctrl_, capacity_, i, EMPTY);
+            ++growth_left_;
+        } else set_ctrl(ctrl_, capacity_, i, DELETED);
     }
 
 public:
@@ -332,9 +433,20 @@ public:
         map_type* map_ = nullptr;
         std::size_t index_ = 0;
         basic_iterator(map_type* map, std::size_t index) : map_(map), index_(index) { skip(); }
+        // Scan 8 control bytes at a time; a full slot has its high bit clear.
         void skip() {
             if (!map_) return;
-            while (index_ < map_->capacity_ && map_->slots_[index_].ctrl >= EMPTY) ++index_;
+            const std::size_t capacity = map_->capacity_;
+            while (index_ < capacity) {
+                const std::uint64_t full = ~group::load(map_->ctrl_ + index_) & group::msbs;
+                if (full) {
+                    index_ += group::lowest(full);
+                    if (index_ > capacity) index_ = capacity;  // matched a mirrored byte past the end
+                    return;
+                }
+                index_ += group::width;
+            }
+            index_ = capacity;
         }
     public:
         using iterator_category = std::forward_iterator_tag;
@@ -358,22 +470,26 @@ public:
     using iterator = basic_iterator<false>;
     using const_iterator = basic_iterator<true>;
 
-    hash_map() : hash_(), equal_() { rehash(MIN_CAPACITY); }
-    explicit hash_map(const Hash& hash, const KeyEqual& equal = KeyEqual()) : hash_(hash), equal_(equal) { rehash(MIN_CAPACITY); }
+    // No allocation until the first insertion, so large arrays of maps are cheap.
+    hash_map() : hash_(), equal_() {}
+    explicit hash_map(const Hash& hash, const KeyEqual& equal = KeyEqual()) : hash_(hash), equal_(equal) {}
 
     hash_map(const hash_map& other) : hash_(other.hash_), equal_(other.equal_), seed_(other.seed_) {
-        if (!other.capacity_) return;
+        if (!other.size_) return;
         rehash(other.capacity_);
         try {
             for (const auto& x : other) try_emplace(x.first, x.second);
         } catch (...) {
-            destroy_all();
+            release();
+            capacity_ = size_ = growth_left_ = 0;
             throw;
         }
     }
 
     hash_map(hash_map&& other) noexcept(std::is_nothrow_move_constructible_v<Hash> && std::is_nothrow_move_constructible_v<KeyEqual>)
-        : hash_(std::move(other.hash_)), equal_(std::move(other.equal_)), seed_(other.seed_), slots_(std::move(other.slots_)), capacity_(other.capacity_), size_(other.size_), growth_left_(other.growth_left_) {
+        : hash_(std::move(other.hash_)), equal_(std::move(other.equal_)), seed_(other.seed_), ctrl_(other.ctrl_), slots_(other.slots_), capacity_(other.capacity_), size_(other.size_), growth_left_(other.growth_left_) {
+        other.ctrl_ = nullptr;
+        other.slots_ = nullptr;
         other.capacity_ = other.size_ = other.growth_left_ = 0;
     }
 
@@ -391,13 +507,14 @@ public:
         return *this;
     }
 
-    ~hash_map() { destroy_all(); }
+    ~hash_map() { release(); }
 
     void swap(hash_map& other) noexcept(std::is_nothrow_swappable_v<Hash> && std::is_nothrow_swappable_v<KeyEqual>) {
         using std::swap;
         swap(hash_, other.hash_);
         swap(equal_, other.equal_);
         swap(seed_, other.seed_);
+        swap(ctrl_, other.ctrl_);
         swap(slots_, other.slots_);
         swap(capacity_, other.capacity_);
         swap(size_, other.size_);
@@ -414,12 +531,10 @@ public:
     const_iterator cend() const { return end(); }
 
     iterator find(const K& key) {
-        std::size_t i = find_index(key, get_hash(key));
-        return iterator(this, i);
+        return iterator(this, find_index(key, get_hash(key)));
     }
     const_iterator find(const K& key) const {
-        std::size_t i = find_index(key, get_hash(key));
-        return const_iterator(this, i);
+        return const_iterator(this, find_index(key, get_hash(key)));
     }
     bool contains(const K& key) const { return find_index(key, get_hash(key)) != capacity_; }
     std::size_t count(const K& key) const { return contains(key); }
@@ -437,72 +552,73 @@ public:
     std::pair<iterator, bool> insert(const value_type& x) { return try_emplace(x.first, x.second); }
     std::pair<iterator, bool> insert(value_type&& x) { return try_emplace(std::move(x.first), std::move(x.second)); }
 
-    V& operator[](const K& key) { return try_emplace(key).first->second; }
-    V& operator[](K&& key) { return try_emplace(std::move(key)).first->second; }
+    // emplace_impl may reallocate slots_, so read it only after the call.
+    V& operator[](const K& key) {
+        const std::size_t i = emplace_impl(key).first;
+        return slots_[i].second;
+    }
+    V& operator[](K&& key) {
+        const std::size_t i = emplace_impl(std::move(key)).first;
+        return slots_[i].second;
+    }
 
     V& at(const K& key) {
-        auto it = find(key);
-        if (it == end()) throw std::out_of_range("hash_map::at");
-        return it->second;
+        const std::size_t i = find_index(key, get_hash(key));
+        if (i == capacity_) throw std::out_of_range("hash_map::at");
+        return slots_[i].second;
     }
     const V& at(const K& key) const {
-        auto it = find(key);
-        if (it == end()) throw std::out_of_range("hash_map::at");
-        return it->second;
+        const std::size_t i = find_index(key, get_hash(key));
+        if (i == capacity_) throw std::out_of_range("hash_map::at");
+        return slots_[i].second;
     }
 
     std::size_t erase(const K& key) {
-        std::size_t i = find_index(key, get_hash(key));
+        const std::size_t i = find_index(key, get_hash(key));
         if (i == capacity_) return 0;
-        value(i)->~value_type_impl();
-        --size_;
-        std::size_t next = (i + 1) & (capacity_ - 1);
-        if (slots_[next].ctrl == EMPTY) {
-            slots_[i].ctrl = EMPTY;
-            ++growth_left_;
-        } else slots_[i].ctrl = DELETED;
+        erase_at(i);
         return 1;
     }
 
     iterator erase(const_iterator pos) {
-        std::size_t i = pos.index_;
-        if (pos.map_ != this || i >= capacity_) return end();
-        std::size_t next_index = i + 1;
-        value(i)->~value_type_impl();
-        --size_;
-        std::size_t next = (i + 1) & (capacity_ - 1);
-        if (slots_[next].ctrl == EMPTY) {
-            slots_[i].ctrl = EMPTY;
-            ++growth_left_;
-        } else slots_[i].ctrl = DELETED;
-        return iterator(this, next_index);
+        const std::size_t i = pos.index_;
+        if (pos.map_ != this || i >= capacity_ || !is_full(i)) return end();
+        erase_at(i);
+        return iterator(this, i + 1);
     }
 
     void clear() {
-        destroy_all();
-        for (std::size_t i = 0; i < capacity_; ++i) slots_[i].ctrl = EMPTY;
+        if (!capacity_) return;
+        for (std::size_t i = 0; i < capacity_; ++i) if (is_full(i)) slots_[i].~value_type_impl();
+        std::fill_n(ctrl_, capacity_ + group::width, EMPTY);
         size_ = 0;
         growth_left_ = threshold(capacity_);
     }
 
     void reserve(std::size_t n) {
-        std::size_t need = normalize_capacity(n);
+        const std::size_t need = normalize_capacity(n);
         if (need > capacity_) rehash(need);
     }
 
     bool verify() const {
-        if (!capacity_) return size_ == 0 && !slots_;
+        if (!capacity_) return size_ == 0 && !ctrl_ && !slots_;
         if ((capacity_ & (capacity_ - 1)) || capacity_ < MIN_CAPACITY) return false;
-        std::size_t full = 0, deleted = 0;
+        std::size_t full = 0, deleted = 0, empty = 0;
         for (std::size_t i = 0; i < capacity_; ++i) {
-            if (slots_[i].ctrl < EMPTY) {
+            const std::uint8_t c = ctrl_[i];
+            if (c < EMPTY) {
                 ++full;
-                if (slots_[i].ctrl != static_cast<std::uint8_t>(slots_[i].hash >> 57)) return false;
-                if (find_index(value(i)->first, slots_[i].hash) != i) return false;
-            } else if (slots_[i].ctrl == DELETED) ++deleted;
-            else if (slots_[i].ctrl != EMPTY) return false;
+                const std::uint64_t h = get_hash(slots_[i].first);
+                if (c != h2_of(h) || find_index(slots_[i].first, h) != i) return false;
+            } else if (c == DELETED) ++deleted;
+            else if (c == EMPTY) ++empty;
+            else return false;
         }
-        return full == size_ && size_ + deleted <= threshold(capacity_) && growth_left_ == threshold(capacity_) - size_ - deleted;
+        for (std::size_t i = 0; i + 1 < group::width; ++i) {
+            if (ctrl_[capacity_ + i] != ctrl_[i]) return false;
+        }
+        return empty > 0 && full == size_ && size_ + deleted <= threshold(capacity_) &&
+               growth_left_ == threshold(capacity_) - size_ - deleted;
     }
 };
 

@@ -1,9 +1,11 @@
 #ifndef ZZ_LIBRARY_TREAP_HPP
 #define ZZ_LIBRARY_TREAP_HPP
 
+#include "core/config.hpp"
+#include "core/random.hpp"
 #include "int128.hpp"
 
-namespace zz_library {
+namespace zzlib {
 
 struct implicit {};
 struct ordered {};
@@ -78,6 +80,9 @@ inline constexpr bool treap_mod_supported_v = std::is_integral_v<T> && sizeof(T)
 template<typename T>
 inline constexpr bool treap_minmax_supported_v = treap_has_less<T>::value;
 
+// Priorities only need to be random: the 8-byte shared generator is enough.
+using treap_rng = splitmix_rng;
+
 inline std::int64_t treap_mod_norm(__int128_t x, std::int64_t mod) {
     x %= mod;
     if (x < 0) x += mod;
@@ -118,7 +123,7 @@ private:
 
     mutable std::vector<Node> pool;
     std::vector<size_type> free_list;
-    std::mt19937_64 rng{std::random_device{}()};
+    detail::treap_rng rng;
     size_type root = 0;
     bool seed_set = false;
     bool mod_set = false;
@@ -340,7 +345,7 @@ private:
     }
 
     void check_mod_value(const T& x) const {
-#ifdef LOCAL
+#ifdef ZZ_LIBRARY_DEBUG
         if constexpr (detail::treap_mod_supported_v<T>) {
             if (static_cast<__int128_t>(x) < 0 || static_cast<__int128_t>(x) >= mod)
                 throw std::invalid_argument("treap: value outside modulo range");
@@ -367,11 +372,12 @@ public:
         std::uint64_t saved_version = 0;
         iterator(const implicit_treap* p, size_type r) : owner(p), rank(r), saved_version(p ? p->version : 0) {}
         void validate() const {
-#ifdef LOCAL
+#ifdef ZZ_LIBRARY_DEBUG
             if (owner && saved_version != owner->version) throw std::logic_error("treap: invalidated iterator");
 #endif
         }
     public:
+        using iterator_category = std::bidirectional_iterator_tag;
         using difference_type = std::ptrdiff_t;
         using value_type = T;
         using pointer = void;
@@ -496,7 +502,7 @@ public:
         ++version;
     }
 
-    void erase_interval(size_type l, size_type r) {
+    void erase(size_type l, size_type r) {
         check_interval(l, r);
         auto [a, b] = split(root, l);
         auto [mid, c] = split(b, r - l + 1);
@@ -646,7 +652,7 @@ private:
 
     std::vector<Node> pool{1};
     std::vector<size_type> free_list;
-    std::mt19937_64 rng{std::random_device{}()};
+    detail::treap_rng rng;
     size_type root = 0;
     bool seed_set = false;
     bool has_ever_inserted = false;
@@ -714,11 +720,12 @@ public:
         std::uint64_t saved_version = 0;
         iterator(const ordered_treap* p, size_type r) : owner(p), rank(r), saved_version(p ? p->version : 0) {}
         void validate() const {
-#ifdef LOCAL
+#ifdef ZZ_LIBRARY_DEBUG
             if (owner && saved_version != owner->version) throw std::logic_error("treap: invalidated iterator");
 #endif
         }
     public:
+        using iterator_category = std::bidirectional_iterator_tag;
         using difference_type = std::ptrdiff_t;
         using value_type = T;
         using pointer = void;
@@ -781,11 +788,34 @@ public:
     void clear() { pool.resize(1); free_list.clear(); root = 0; ++version; }
     void reserve(size_type n) { pool.reserve(n + 1); }
 
+    // Sorts once, then builds the treap in O(n) with a stack (equal values share a node).
     void init(const std::vector<T>& v) {
         clear();
         std::vector<T> a = v;
         std::sort(a.begin(), a.end());
-        for (const T& x : a) insert(x);
+        std::vector<size_type> st;
+        for (std::size_t i = 0; i < a.size();) {
+            std::size_t j = i + 1;
+            while (j < a.size() && !(a[i] < a[j])) ++j;
+            size_type x = allocate_node(a[i]), last = 0;
+            pool[x].count = pool[x].size = j - i;
+            while (!st.empty() && pool[st.back()].priority < pool[x].priority) { last = st.back(); st.pop_back(); }
+            pool[x].left = last;
+            if (!st.empty()) pool[st.back()].right = x;
+            st.push_back(x);
+            i = j;
+        }
+        if (st.empty()) return;
+        root = st.front();
+        has_ever_inserted = true;
+        std::vector<size_type> order{root};
+        for (size_type i = 0; i < order.size(); ++i) {
+            size_type x = order[i];
+            if (pool[x].left) order.push_back(pool[x].left);
+            if (pool[x].right) order.push_back(pool[x].right);
+        }
+        for (size_type i = order.size(); i-- > 0;) pull(order[i]);
+        ++version;
     }
 
     void insert(const T& x) {
@@ -806,7 +836,7 @@ public:
         ++version;
     }
 
-    bool erase_one(const T& x) {
+    bool erase(const T& x) {
         size_type u = find_node(x);
         if (!u) return false;
         if (pool[u].count > 1) {

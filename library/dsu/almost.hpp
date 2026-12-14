@@ -1,7 +1,7 @@
 #ifndef ZZ_LIBRARY_DISJOINT_SET_ALMOST_HPP
 #define ZZ_LIBRARY_DISJOINT_SET_ALMOST_HPP
 #include "core.hpp"
-namespace zz_library {
+namespace zzlib {
     template<class T>
     class disjoint_set<T, almost, void> {
         using sum_type = typename std::conditional<(sizeof(T) < 8), std::int64_t, T>::type;
@@ -126,12 +126,15 @@ namespace zz_library {
             return true;
         }
         T count(T x) {
+            detail::dsu_index<T>::check(x, id.size());
             return nodes[static_cast<std::size_t>(root(id[static_cast<std::size_t>(x)]))].size;
         }
         sum_type get_sum(T x) {
+            detail::dsu_index<T>::check(x, id.size());
             return nodes[static_cast<std::size_t>(root(id[static_cast<std::size_t>(x)]))].sum;
         }
         std::vector<T> group(T x) {
+            detail::dsu_index<T>::check(x, id.size());
             T r = root(id[static_cast<std::size_t>(x)]);
             std::vector<T> result;
             for (std::size_t i = 0; i < id.size(); ++i) if (root(id[i]) == r) result.push_back(static_cast<T>(i));

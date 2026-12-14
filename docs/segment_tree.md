@@ -9,18 +9,18 @@ Include `<bits/stdc++.h>` before the library. The two umbrella headers `<magic_t
 #include <seg_tree/zkw>
 
 int main() {
-    zz_library::Segment_tree<long long, zz_library::zkw> seg;
+    zzlib::Segment_tree<long long, zzlib::zkw> seg;
     seg.init({4, 2, 7, 2});
-    seg.update(1, 3, 5);
+    seg.add(1, 3, 5);
     long long total = seg.query_sum(0, 3);
 }
 ```
 
 ## Template parameters and namespace
 
-The public type is `zz_library::Segment_tree<T, Type>`. `T` is the value and aggregate type (for example, `long long`); `Type` is a tag that chooses which implementation backs the tree. The second parameter is optional: `Segment_tree<T>` means `Segment_tree<T, zkw>`.
+The public type is `zzlib::Segment_tree<T, Type>`. `T` is the value and aggregate type (for example, `long long`); `Type` is a tag that chooses which implementation backs the tree. The second parameter is optional: `Segment_tree<T>` means `Segment_tree<T, zkw>`.
 
-Both the class and its implementation tags live in the `zz_library` namespace. Either qualify both names, as in `zz_library::Segment_tree<long long, zz_library::lazy>`, or import the names you use with a `using` declaration. The include header must provide the selected tag; umbrella headers provide all tags, while a direct header such as `<seg_tree/zkw>` provides that implementation.
+Both the class and its implementation tags live in the `zzlib` namespace. Either qualify both names, as in `zzlib::Segment_tree<long long, zzlib::lazy>`, or import the names you use with a `using` declaration. The include header must provide the selected tag; umbrella headers provide all tags, while a direct header such as `<seg_tree/zkw>` provides that implementation.
 
 | Type tag | Implementation |
 | --- | --- |
@@ -28,7 +28,7 @@ Both the class and its implementation tags live in the `zz_library` namespace. E
 | `lazy` | Dynamic tree over `[0, 1,000,000,000]`. |
 | `domain` | Dynamic tree over a configured coordinate interval. |
 | `persistent` | Branchable versions of a sequence tree. |
-| `kth` | Static order statistics and mex. |
+| `wavelet` | Static order statistics, value sums, distinct counts, and mex. (`kth` is a deprecated alias.) |
 | `xy_plane` | Dynamic 2D point values. |
 | `beats` | Segment Tree Beats. |
 | `coverage` | Coordinate-compressed interval coverage length. |
@@ -55,15 +55,20 @@ Initialize with `init(values)` or the vector constructor. Storage is contiguous;
 | `init(const std::vector<T>& values)` | Replace the sequence. | `O(n)` |
 | `set(i, x)` | Assign one element. | `O(log n)` |
 | `add(i, x)` | Add to one element. | `O(log n)` |
-| `update(l, r, x)` | Add `x` to every value in `[l, r]`. | `O(log n)` |
+| `add(l, r, x)` | Add `x` to every value in `[l, r]`. | `O(log n)` |
 | `assign(l, r, x)` | Assign every value in `[l, r]` to `x`. | `O(log n)` |
 | `query_min(l, r)` / `query_max(l, r)` | Return a range extremum. | `O(log n)` |
 | `where_min(l, r)` / `where_max(l, r)` | Return the leftmost extremum index. | `O(log n)` |
 | `query_sum(l, r)` | Return the range sum. | `O(log n)` |
 | `query_gcd(l, r)` | Return the non-negative GCD of all values. | `O(log n)` |
+| `get(i)` | Return one element. | `O(log n)` |
+| `max_right(l, pred)` | Largest `r` with `pred(summary of [l, r])` true; `l - 1` if it fails at `l`. | `O(log n)` |
+| `min_left(r, pred)` | Smallest `l` with `pred(summary of [l, r])` true; `r + 1` if it fails at `r`. | `O(log n)` |
 | `size()` / `empty()` | Return sequence length / whether it is empty. | `O(1)` |
 
-`query_gcd` is over the values themselves. Empty sequences cannot be queried or updated.
+The predicate receives a `range_summary` with members `sum`, `minimum`, `maximum`, and `length`, and must be monotone: true for short ranges, then false once the range grows past some point. For example, the first index from `l` whose prefix sum reaches `k` is `seg.max_right(l, [&](const auto& s) { return s.sum < k; }) + 1`, and the end of the run starting at `l` with every value `<= x` is `seg.max_right(l, [&](const auto& s) { return s.maximum <= x; })`.
+
+`query_gcd` is over the values themselves. GCD data is built lazily: the first `query_gcd` call costs `O(n)`, and until then updates do no GCD work. Empty sequences cannot be queried or updated.
 
 ## `lazy` - dynamic tree on a fixed coordinate range
 
@@ -73,14 +78,15 @@ The domain is `[0, 1,000,000,000]`; positions outside the initialized vector sta
 | --- | --- | --- |
 | `init(const std::vector<T>& values)` | Clear and initialize the prefix; remaining positions are zero. | `O(n + log U)` |
 | `set(i, x)` / `add(i, x)` | Assign / increment one position. | `O(log U)` |
-| `update(l, r, x)` | Add `x` to the range. | `O(log U)` |
+| `add(l, r, x)` | Add `x` to the range. | `O(log U)` |
 | `assign(l, r, x)` | Assign the range. | `O(log U)` amortized |
 | `query_min(l, r)` / `query_max(l, r)` | Return a range extremum. | `O(log U)` |
 | `where_min(l, r)` / `where_max(l, r)` | Return the leftmost extremum index. | `O(log U)` |
 | `query_sum(l, r)` / `query_gcd(l, r)` | Return range sum / value GCD. | `O(log U)` |
+| `get(i)` | Return one position. | `O(log U)` |
 | `size()` / `empty()` | Return fixed domain size / `false`. | `O(1)` |
 
-Here `U = 1,000,000,001` and the height is about 30. Range assignment can reclaim covered nodes; one call may reclaim `k` nodes, so the amortized bound accounts for node reclamation. Storage grows with the node-pool high-water mark.
+Here `U = 1,000,000,001` and the height is about 30. Each query computes only what it returns, so `query_sum` does no GCD or extremum work. GCD data is built on the first `query_gcd` call (`O(nodes)`), and until then updates do no GCD work. Range assignment can reclaim covered nodes; one call may reclaim `k` nodes, so the amortized bound accounts for node reclamation. Storage grows with the node-pool high-water mark.
 
 ## `domain` - dynamic weighted coordinate domain
 
@@ -90,7 +96,7 @@ Call `set_domain(l, r)` before other operations. Coordinates are signed 64-bit i
 | --- | --- | --- |
 | `set_domain(l, r)` | Set the domain and clear data. | `O(P)` |
 | `set(x, v)` / `add(x, v)` | Assign / increment the weight at `x`. | `O(log U)` |
-| `update(l, r, v)` | Add `v` to all weights in the interval. | `O(log U)` amortized |
+| `add(l, r, v)` | Add `v` to all weights in the interval. | `O(log U)` amortized |
 | `assign(l, r, v)` | Assign all weights in the interval. | `O(log U)` amortized |
 | `find_by_order(l, r, k)` | Find the k-th coordinate by weight, counting repetitions. | `O(log U)` |
 | `find_by_rank(l, r, k)` | Find the k-th nonzero coordinate; each coordinate counts once. | `O(log U)` |
@@ -111,32 +117,55 @@ Call `set_domain(l, r)` before other operations. Coordinates are signed 64-bit i
 | Method | Description | Complexity |
 | --- | --- | --- |
 | `init(const std::vector<T>& values)` | Build version `0`. | `O(n)` |
-| `update(l, r, x)` / `update(v, l, r, x)` | Range add from latest / version `v`; returns new ID. | `O(log n)` |
+| `add(l, r, x)` / `add(v, l, r, x)` | Range add from latest / version `v`; returns new ID. | `O(log n)` |
 | `assign(l, r, x)` / `assign(v, l, r, x)` | Range assignment from latest / version `v`; returns new ID. | `O(log n)` |
-| `add(i, x)` / `add(v, i, x)` | Point add from latest / version `v`; returns new ID. | `O(log n)` |
+| `add(i, x)` | Point add on the latest version; returns new ID. From version `v`, use `add(v, i, i, x)`. | `O(log n)` |
 | `set(i, x)` / `set(v, i, x)` | Point assignment from latest / version `v`; returns new ID. | `O(log n)` |
 | `query_sum(l, r)` / `query_min(l, r)` / `query_max(l, r)` | Query the latest version. | `O(log n)` |
 | `query_sum(v, l, r)` / `query_min(v, l, r)` / `query_max(v, l, r)` | Query version `v`. | `O(log n)` |
+| `get(i)` / `get(v, i)` | Return one element of the latest version / version `v`. | `O(log n)` |
 | `latest_version()` / `version_count()` | Return latest ID / stored version count. | `O(1)` |
 | `size()` / `empty()` | Return sequence length / whether it is empty. | `O(1)` |
 
 Initial storage is `O(n)`; each update adds `O(log n)` nodes. Version IDs are reset by `init`.
 
-## `kth` - static order statistics and mex
+## `wavelet` - static order statistics
 
-Initialize once; this type has no update methods. `k` starts at 1 and counts duplicate values. Let `sigma` be the number of distinct input values; the internal domain also includes mex candidates `[0, n]`.
+Initialize once; this type has no update methods. Let `sigma` be the number of distinct input values. The old kind name `kth` still compiles but gives a deprecation warning.
 
 | Method | Description | Complexity |
 | --- | --- | --- |
-| `init(const std::vector<T>& values)` | Build the static structure. | `O(n log(n + sigma))` |
-| `find_kmin(l, r, k)` / `find_kmax(l, r, k)` | Return the k-th smallest / largest value. | `O(log(n + sigma))` |
-| `count(l, r, a, b)` | Count values in the closed value interval `[a, b]`. | `O(log(n + sigma))` |
-| `query_mex(l, r)` | Return the smallest missing non-negative integer. | `O(log(n + sigma))` |
-| `query_min(l, r)` / `query_max(l, r)` | Return the range minimum / maximum. | `O(log(n + sigma))` |
+| `init(const std::vector<T>& values)` | Build the static structure. | `O(n log sigma)` |
+| `find_kmin(l, r, k)` / `find_kmax(l, r, k)` | Return the k-th smallest / largest value; `k` starts at 1 and counts duplicates. | `O(log sigma)` |
+| `query_min(l, r)` / `query_max(l, r)` | Return the range minimum / maximum. | `O(log sigma)` |
+| `median(l, r)` | Return the median. For an even length, integer `T` gives the smaller middle value; floating-point `T` gives the mean of the two. | `O(log sigma)` |
+| `count(l, r, a, b)` | Count values in the closed value interval `[a, b]`. | `O(log sigma)` |
+| `count_less(l, r, x)` / `count_greater(l, r, x)` | Count values `< x` / `> x`. | `O(log sigma)` |
+| `count_equal(l, r, x)` | Count occurrences of `x` (the range frequency of `x`). | `O(log sigma)` |
+| `prev_value(l, r, x)` | Largest value `< x`, or `std::nullopt`. | `O(log sigma)` |
+| `next_value(l, r, x)` | Smallest value `>= x`, or `std::nullopt`. | `O(log sigma)` |
+| `distinct(l, r)` | Count distinct values. | `O(log n)`; the first call builds in `O(n log n)` |
+| `sum_of_kmin(l, r, k)` | Sum of the `k` smallest values, `0 <= k <= r - l + 1`. | `O(log sigma)`; the first `sum_of_*` call builds in `O(n log sigma)` |
+| `sum_of_less(l, r, x)` | Sum of the values `< x`. | Same as `sum_of_kmin` |
+| `query_mex(l, r)` | Return the smallest missing non-negative integer. | `O(log n)`; the first call builds in `O(n log n)` |
 | `query_sum(l, r)` | Return the range sum using prefix sums. | `O(1)` |
 | `size()` / `empty()` | Return sequence length / whether it is empty. | `O(1)` |
 
-K-th queries descend through the difference of two prefix roots; they do not binary-search the answer. `query_mex` requires integer-valued data. Choose `T` wide enough for the sum.
+Values are compressed and stored in a wavelet matrix (`n log sigma` bits plus counts), so k-th and count queries scan a few contiguous bit words per level. Three optional structures are built on the first call that needs them, so code that never uses them pays nothing:
+
+- `sum_of_kmin` / `sum_of_less`: per-level prefix sums, `n log sigma` values of `T`.
+- `distinct`: a second wavelet matrix over each position's previous occurrence.
+- `query_mex`: a persistent tree over the values `[0, n]`. Values outside `[0, n]` or non-integers never affect the mex.
+
+Choose `T` wide enough for the sums. A typical use of `sum_of_kmin` is the cost of moving every value in a range to the median:
+
+```cpp
+Segment_tree<long long, wavelet> w(a);
+int len = r - l + 1, below = len / 2;
+long long m = w.median(l, r);
+long long cost = m * below - w.sum_of_kmin(l, r, below)
+               + (w.query_sum(l, r) - w.sum_of_kmin(l, r, below)) - m * (len - below);
+```
 
 ## `xy_plane` - dynamic 2D point values
 
@@ -162,9 +191,10 @@ This type tracks current extrema, not historical extrema. `second_min` and `seco
 | --- | --- | --- |
 | `init(const std::vector<T>& values)` | Build the sequence. | `O(n)` |
 | `chmin(l, r, x)` / `chmax(l, r, x)` | Clamp range values from above / below. | Amortized; sequence-dependent |
-| `update(l, r, x)` / `assign(l, r, x)` | Range add / range assignment. | `O(log n)` |
+| `add(l, r, x)` / `assign(l, r, x)` | Range add / range assignment. | `O(log n)` |
 | `set(i, x)` / `add(i, x)` | Point assignment / point add. | `O(log n)` |
 | `query_sum(l, r)` / `query_min(l, r)` / `query_max(l, r)` | Query range aggregates. | `O(log n)` |
+| `get(i)` | Return one element. | `O(log n)` |
 | `min_count(l, r)` / `max_count(l, r)` | Count occurrences of the range minimum / maximum. | `O(log n)` |
 | `second_min(l, r)` / `second_max(l, r)` | Return strict second extrema, or `std::nullopt`. | `O(log n)` |
 | `size()` / `empty()` | Return sequence length / whether it is empty. | `O(1)` |
@@ -178,11 +208,12 @@ Initialize with strictly increasing coordinate boundaries. Leaf `i` represents t
 | Method | Description | Complexity |
 | --- | --- | --- |
 | `init(boundaries)` | Replace the boundaries and clear all coverage. | `O(n)` |
-| `update(l, r, delta)` | Add `delta` coverage to compressed intervals `[l, r]`. | `O(log n)` |
+| `add(l, r, delta)` | Add `delta` coverage to compressed intervals `[l, r]`. | `O(log n)` |
+| `add_segment(x1, x2, delta)` | Same, in real coordinates: cover `[x1, x2)`. Both must be boundaries. | `O(log n)` |
 | `query_covered_length()` | Return the total covered coordinate length. | `O(1)` |
 | `size()` / `empty()` | Return the number of elementary intervals / whether it is zero. | `O(1)` |
 
-Here `n = boundaries.size() - 1`. The boundaries must be strictly increasing; with `LOCAL` or `ZZ_LIBRARY_DEBUG`, `init` checks this and `update` checks its interval. Pair removals with earlier additions over the same interval so coverage counts remain non-negative. Storage is `O(n)`.
+Here `n = boundaries.size() - 1`. The boundaries must be strictly increasing; with `LOCAL` or `ZZ_LIBRARY_DEBUG`, `init` checks this and `add` checks its interval. Pair removals with earlier additions over the same interval so coverage counts remain non-negative. Storage is `O(n)`.
 
 ```cpp
 #include <bits/stdc++.h>
@@ -190,17 +221,18 @@ Here `n = boundaries.size() - 1`. The boundaries must be strictly increasing; wi
 
 int main() {
     std::vector<long long> ys{0, 2, 7, 10};
-    zz_library::Segment_tree<long long, zz_library::coverage> seg(ys);
+    zzlib::Segment_tree<long long, zzlib::coverage> seg(ys);
 
-    seg.update(0, 1, 1); // Covers [0, 7).
+    seg.add(0, 1, 1); // Covers [0, 7).
     long long length = seg.query_covered_length(); // 7
-    seg.update(0, 1, -1);
+    seg.add(0, 1, -1);
+    seg.add_segment(2, 10, 1); // Covers [2, 10) using the coordinates directly.
 }
 ```
 
 ## `monoid_tree` - iterative monoid tree
 
-`zz_library::monoid_tree<T, op, e>` stores a sequence of `T` values and combines them with the associative operation `op`; `e()` supplies its identity. Both `op` and `e` are compile-time function arguments. `op` must preserve operand order, so this tree supports non-commutative monoids such as function composition. Ranges are closed, and `prod(l, l - 1)` is the empty product.
+`zzlib::monoid_tree<T, op, e>` stores a sequence of `T` values and combines them with the associative operation `op`; `e()` supplies its identity. Both `op` and `e` are compile-time function arguments. `op` must preserve operand order, so this tree supports non-commutative monoids such as function composition. Ranges are closed, and `prod(l, l - 1)` is the empty product.
 
 | Method | Description | Complexity |
 | --- | --- | --- |
@@ -229,7 +261,7 @@ std::string empty_string() {
 }
 
 int main() {
-    using Tree = zz_library::monoid_tree<std::string, concatenate, empty_string>;
+    using Tree = zzlib::monoid_tree<std::string, concatenate, empty_string>;
     Tree tree(std::vector<std::string>{"a", "b", "c"});
 
     tree.set(1, "x");
@@ -246,13 +278,13 @@ int main() {
 
 int main() {
     // Omitting Type selects zkw.
-    zz_library::Segment_tree<long long> fixed;
+    zzlib::Segment_tree<long long> fixed;
     fixed.init({3, 1, 4, 1});
 
     // The second template argument selects another implementation.
-    zz_library::Segment_tree<long long, zz_library::lazy> dynamic;
+    zzlib::Segment_tree<long long, zzlib::lazy> dynamic;
     dynamic.init({3, 1, 4, 1});
-    dynamic.update(1, 2, 5);
+    dynamic.add(1, 2, 5);
     long long answer = dynamic.query_sum(0, 3);
 }
 ```

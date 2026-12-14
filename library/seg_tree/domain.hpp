@@ -3,7 +3,7 @@
 
 #include "core.hpp"
 
-namespace zz_library {
+namespace zzlib {
 
 template <class T>
 class Segment_tree<T, domain> {
@@ -70,21 +70,21 @@ private:
 #ifdef ZZ_LIBRARY_DEBUG
     void check_initialized() const {
         if (!initialized) {
-            throw std::logic_error("zz_library::Segment_tree< T, domain >: call set_domain first");
+            throw std::logic_error("zzlib::Segment_tree< T, domain >: call set_domain first");
         }
     }
 
     void check_range(std::int64_t left, std::int64_t right) const {
         check_initialized();
         if (left > right || left < domain_left || right > domain_right) {
-            throw std::out_of_range("zz_library::Segment_tree< T, domain >: invalid range");
+            throw std::out_of_range("zzlib::Segment_tree< T, domain >: invalid range");
         }
     }
 
     void check_position(std::int64_t position) const {
         check_initialized();
         if (position < domain_left || position > domain_right) {
-            throw std::out_of_range("zz_library::Segment_tree< T, domain >: index out of range");
+            throw std::out_of_range("zzlib::Segment_tree< T, domain >: index out of range");
         }
     }
 
@@ -578,12 +578,12 @@ public:
     void set_domain(std::int64_t left, std::int64_t right) {
 #ifdef ZZ_LIBRARY_DEBUG
         if (left > right) {
-            throw std::invalid_argument("zz_library::Segment_tree< T, domain >: invalid domain");
+            throw std::invalid_argument("zzlib::Segment_tree< T, domain >: invalid domain");
         }
 #endif
         if (left == std::numeric_limits<std::int64_t>::min() &&
             right == std::numeric_limits<std::int64_t>::max()) {
-            throw std::length_error("zz_library::Segment_tree< T, domain >: domain length exceeds uint64_t");
+            throw std::length_error("zzlib::Segment_tree< T, domain >: domain length exceeds uint64_t");
         }
         std::vector<Node>().swap(nodes);
         nodes.emplace_back();
@@ -598,7 +598,7 @@ public:
 #ifdef ZZ_LIBRARY_DEBUG
         check_position(position);
         if (count(position) + value < T()) {
-            throw std::invalid_argument("zz_library::Segment_tree< T, domain >::add: negative resulting weight");
+            throw std::invalid_argument("zzlib::Segment_tree< T, domain >::add: negative resulting weight");
         }
 #endif
         root = update_add(root, domain_left, domain_right, position, value);
@@ -608,17 +608,17 @@ public:
 #ifdef ZZ_LIBRARY_DEBUG
         check_position(position);
         if (value < T()) {
-            throw std::invalid_argument("zz_library::Segment_tree< T, domain >::set: negative weight");
+            throw std::invalid_argument("zzlib::Segment_tree< T, domain >::set: negative weight");
         }
 #endif
         root = update_set(root, domain_left, domain_right, position, value);
     }
 
-    void update(std::int64_t left, std::int64_t right, const T& value) {
+    void add(std::int64_t left, std::int64_t right, const T& value) {
 #ifdef ZZ_LIBRARY_DEBUG
         check_range(left, right);
         if (query_info(left, right).minimum + value < T()) {
-            throw std::invalid_argument("zz_library::Segment_tree< T, domain >::update: negative resulting weight");
+            throw std::invalid_argument("zzlib::Segment_tree< T, domain >::update: negative resulting weight");
         }
 #endif
         root = update_add_range(root, domain_left, domain_right, left, right, value);
@@ -628,7 +628,7 @@ public:
 #ifdef ZZ_LIBRARY_DEBUG
         check_range(left, right);
         if (value < T()) {
-            throw std::invalid_argument("zz_library::Segment_tree< T, domain >::assign: negative weight");
+            throw std::invalid_argument("zzlib::Segment_tree< T, domain >::assign: negative weight");
         }
 #endif
         root = update_assign_range(root, domain_left, domain_right, left, right, value);
@@ -638,10 +638,10 @@ public:
 #ifdef ZZ_LIBRARY_DEBUG
         check_range(left, right);
         if (order <= T()) {
-            throw std::out_of_range("zz_library::Segment_tree< T, domain >::find_by_order: order must be positive");
+            throw std::out_of_range("zzlib::Segment_tree< T, domain >::find_by_order: order must be positive");
         }
         if (query_info(left, right).minimum < T()) {
-            throw std::invalid_argument("zz_library::Segment_tree< T, domain >::find_by_order: negative weights");
+            throw std::invalid_argument("zzlib::Segment_tree< T, domain >::find_by_order: negative weights");
         }
 #endif
         return find_order_impl<false>(left, right, order,
@@ -652,7 +652,7 @@ public:
 #ifdef ZZ_LIBRARY_DEBUG
         check_range(left, right);
         if (!rank) {
-            throw std::out_of_range("zz_library::Segment_tree< T, domain >::find_by_rank: rank must be positive");
+            throw std::out_of_range("zzlib::Segment_tree< T, domain >::find_by_rank: rank must be positive");
         }
 #endif
         return find_order_impl<true>(left, right, rank,
@@ -740,6 +740,6 @@ public:
     }
 };
 
-} // namespace zz_library
+} // namespace zzlib
 
 #endif // ZZ_LIBRARY_SEG_TREE_DOMAIN_HPP

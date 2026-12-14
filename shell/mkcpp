@@ -27,7 +27,7 @@ trap 'rm -f "$header"' EXIT
 "$script_dir/codeheader" > "$header"
 cat "$header" "$template" > "$name"
 printf '%s\n' "$name" > .cp-tools-current
-message 'Builded.' "$GREEN"
+message "Created $name." "$GREEN"
 (( open_editor )) || exit 0
 editor=${CODE_EDITOR:-${EDITOR:-code}}
 if command -v "$editor" >/dev/null 2>&1; then
