@@ -145,6 +145,7 @@ ccb A.cpp > A_precompiled.cpp
 | Topic | Header | Guide |
 | --- | --- | --- |
 | 128-bit Integers | `<int128>` | [Documentation](docs/int128.md) |
+| Complex Numbers | `<complex_number>` | [Documentation](docs/complex_number.md) |
 
 ### Graph
 

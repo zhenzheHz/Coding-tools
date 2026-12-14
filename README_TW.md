@@ -137,6 +137,7 @@ ccb A.cpp > A_precompiled.cpp
 | 主題 | 標頭 | 文件 |
 | --- | --- | --- |
 | 128-bit 整數 | `<int128>` | [說明](docs/int128.md) |
+| 複數 | `<complex_number>` | [說明](docs/complex_number.md) |
 
 ### 圖論
 
