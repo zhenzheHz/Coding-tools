@@ -1,6 +1,8 @@
 #ifndef ZZ_LIBRARY_ORDERED_SET_HPP
 #define ZZ_LIBRARY_ORDERED_SET_HPP
 
+#include "core/random.hpp"
+
 namespace zzlib {
 
 // Compare must be default-constructible (std::less, std::greater, a stateless struct).
@@ -43,7 +45,7 @@ private:
     size_type minimum_ = none;
     size_type maximum_ = none;
     size_type size_ = 0;
-    std::uint64_t rng_state_ = 0;
+    detail::splitmix_rng rng_{0};
 
     Node& node(size_type id) {
         return blocks_[id >> block_shift][id & block_mask];
@@ -70,22 +72,11 @@ private:
     }
 
     void seed_rng() {
-        std::uint64_t seed = static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-        seed ^= static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(this));
-        try {
-            std::random_device rd;
-            seed ^= static_cast<std::uint64_t>(rd()) << 32;
-            seed ^= static_cast<std::uint64_t>(rd());
-        } catch (...) {
-        }
-        rng_state_ = seed;
+        rng_ = detail::splitmix_rng();
     }
 
     std::uint64_t next_priority() {
-        std::uint64_t z = (rng_state_ += 0x9e3779b97f4a7c15ULL);
-        z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
-        z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
-        return z ^ (z >> 31);
+        return rng_();
     }
 
     bool higher(size_type a, size_type b) const {
@@ -316,7 +307,7 @@ public:
     ordered_set(ordered_set&& other) noexcept
         : blocks_(std::move(other.blocks_)), allocated_(other.allocated_), free_head_(other.free_head_),
           root_(other.root_), minimum_(other.minimum_), maximum_(other.maximum_), size_(other.size_),
-          rng_state_(other.rng_state_) {
+          rng_(other.rng_) {
         other.allocated_ = other.size_ = 0;
         other.free_head_ = other.root_ = other.minimum_ = other.maximum_ = none;
         other.seed_rng();
@@ -341,7 +332,7 @@ public:
         minimum_ = other.minimum_;
         maximum_ = other.maximum_;
         size_ = other.size_;
-        rng_state_ = other.rng_state_;
+        rng_ = other.rng_;
         other.allocated_ = other.size_ = 0;
         other.free_head_ = other.root_ = other.minimum_ = other.maximum_ = none;
         other.seed_rng();

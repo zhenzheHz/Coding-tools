@@ -35,9 +35,9 @@ are in `zzlib`.
 ## Shared conventions
 
 All implementations initialize elements in the closed range `[0, n]`, for a
-total of `n + 1` elements. `reset()` removes all state. Define `LOCAL` to
-check invalid sizes and element indices; invalid inputs then throw standard
-exceptions. Without `LOCAL`, these checks are omitted.
+total of `n + 1` elements. `reset()` removes all state. Define `LOCAL` or
+`ZZ_LIBRARY_DEBUG` to check invalid sizes and element indices; invalid inputs
+then throw standard exceptions. Without them, these checks are omitted.
 
 The `size()` method is variant-specific: it returns the number of components
 for `basic`, `rollback`, and `potential`, but the number of elements for

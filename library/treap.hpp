@@ -1,6 +1,8 @@
 #ifndef ZZ_LIBRARY_TREAP_HPP
 #define ZZ_LIBRARY_TREAP_HPP
 
+#include "core/config.hpp"
+#include "core/random.hpp"
 #include "int128.hpp"
 
 namespace zzlib {
@@ -78,28 +80,8 @@ inline constexpr bool treap_mod_supported_v = std::is_integral_v<T> && sizeof(T)
 template<typename T>
 inline constexpr bool treap_minmax_supported_v = treap_has_less<T>::value;
 
-// 8-byte splitmix64 generator: priorities only need to be random, and
-// mt19937_64 would add 2.5 KB of state to every treap.
-struct treap_rng {
-    std::uint64_t state;
-    treap_rng() : state(initial_seed()) {}
-    static std::uint64_t initial_seed() {
-        std::uint64_t x = static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-        try {
-            std::random_device rd;
-            x ^= static_cast<std::uint64_t>(rd()) << 32;
-            x ^= static_cast<std::uint64_t>(rd());
-        } catch (...) {}
-        return x;
-    }
-    void seed(std::uint64_t s) { state = s; }
-    std::uint64_t operator()() {
-        std::uint64_t z = (state += 0x9e3779b97f4a7c15ULL);
-        z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
-        z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
-        return z ^ (z >> 31);
-    }
-};
+// Priorities only need to be random: the 8-byte shared generator is enough.
+using treap_rng = splitmix_rng;
 
 inline std::int64_t treap_mod_norm(__int128_t x, std::int64_t mod) {
     x %= mod;
@@ -363,7 +345,7 @@ private:
     }
 
     void check_mod_value(const T& x) const {
-#ifdef LOCAL
+#ifdef ZZ_LIBRARY_DEBUG
         if constexpr (detail::treap_mod_supported_v<T>) {
             if (static_cast<__int128_t>(x) < 0 || static_cast<__int128_t>(x) >= mod)
                 throw std::invalid_argument("treap: value outside modulo range");
@@ -390,11 +372,12 @@ public:
         std::uint64_t saved_version = 0;
         iterator(const implicit_treap* p, size_type r) : owner(p), rank(r), saved_version(p ? p->version : 0) {}
         void validate() const {
-#ifdef LOCAL
+#ifdef ZZ_LIBRARY_DEBUG
             if (owner && saved_version != owner->version) throw std::logic_error("treap: invalidated iterator");
 #endif
         }
     public:
+        using iterator_category = std::bidirectional_iterator_tag;
         using difference_type = std::ptrdiff_t;
         using value_type = T;
         using pointer = void;
@@ -737,11 +720,12 @@ public:
         std::uint64_t saved_version = 0;
         iterator(const ordered_treap* p, size_type r) : owner(p), rank(r), saved_version(p ? p->version : 0) {}
         void validate() const {
-#ifdef LOCAL
+#ifdef ZZ_LIBRARY_DEBUG
             if (owner && saved_version != owner->version) throw std::logic_error("treap: invalidated iterator");
 #endif
         }
     public:
+        using iterator_category = std::bidirectional_iterator_tag;
         using difference_type = std::ptrdiff_t;
         using value_type = T;
         using pointer = void;

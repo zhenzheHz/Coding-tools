@@ -1,9 +1,8 @@
 #ifndef ZZ_LIBRARY_COMPLEX_NUMBER_HPP
 #define ZZ_LIBRARY_COMPLEX_NUMBER_HPP
 
-#if defined(LOCAL) && !defined(ZZ_LIBRARY_DEBUG)
-#define ZZ_LIBRARY_DEBUG
-#endif
+#include "core/config.hpp"
+#include "core/hash.hpp"
 
 namespace zzlib {
 
@@ -440,8 +439,7 @@ namespace std {
 template<class T>
 struct hash<zzlib::Complex<T>> {
     size_t operator()(zzlib::Complex<T> z) const {
-        const size_t a = hash<T>{}(z.real), b = hash<T>{}(z.imag);
-        return a ^ (b + 0x9e3779b97f4a7c15ULL + (a << 6) + (a >> 2));
+        return static_cast<size_t>(zzlib::detail::hash_combine(hash<T>{}(z.real), hash<T>{}(z.imag)));
     }
 };
 

@@ -36,7 +36,7 @@ The public type is `zzlib::treap<T, Mode>`. `T` is the stored value type;
 Both modes use randomized priorities. Operations that follow or modify a tree
 path take expected `O(log n)` time and can take `O(n)` in the worst case. Set
 `set_seed(seed)` once before inserting values if deterministic priorities are
-needed. With `LOCAL`, invalid positions and intervals are checked, and
+needed. With `LOCAL` or `ZZ_LIBRARY_DEBUG`, invalid positions and intervals are checked, and
 invalidated iterators are detected.
 
 ## `implicit` - sequence treap
@@ -89,5 +89,7 @@ in ascending order, including duplicates.
 
 `find_by_order` uses a zero-based rank and returns `end()` when the rank is out
 of range. `order_of_key(x)` counts duplicates strictly below `x`. Structural
-updates invalidate iterators; with `LOCAL`, dereferencing an invalidated
-iterator is checked.
+updates invalidate iterators; with `LOCAL` or `ZZ_LIBRARY_DEBUG`, dereferencing
+an invalidated iterator is checked. Iterators of both modes are bidirectional
+iterators, so `std::distance`, `std::vector(t.begin(), t.end())` and the other
+standard algorithms accept them.

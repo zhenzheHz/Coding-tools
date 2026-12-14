@@ -48,6 +48,27 @@ Each nesting level is shortened separately. To change the limit, define `DEBUG_M
 
 Supported values include arithmetic types, strings, pointers, pairs, tuples, bitsets, optionals, variants, standard containers, and 128-bit integers. Types with `operator<<` are also supported. Register other structs with `DEBUG_STRUCT` at global scope after defining the type and before printing it; up to 16 fields can be listed.
 
+### zzlib types
+
+`debug.hpp` handles only standard types. Printers for the library's own data
+structures live in `debug_zzlib.hpp`, which `debug.hpp` includes by itself
+under `LOCAL`; nothing extra is needed, and headers can be included in any
+order. Long sequences are shortened the same way as standard containers.
+
+| Type | Printed as |
+| --- | --- |
+| `Complex`, modint, `i128` / `u128` | Their usual text (`(3+4j)`, `7`, `1267650600228229401496703205376`). |
+| `ordered_set`, `treap`, `hash_map`, `matrix` | Like standard containers. |
+| `fenwick_tree`, `monoid_tree`, `sparse_table`, `Segment_tree` (`zkw`, `lazy`, `persistent`, `beats`) | The current values `{a[0],a[1],...}`. A `lazy` tree spans its whole domain `[0, 1e9]`. |
+| Other `Segment_tree` kinds, `trie`, `monotonic_stack` | `{size: n}`. |
+| `heap` | Items in pop order; heaps that cannot be copied (`leftist`, `binomial`, `pairing`, `fibonacci`) show `{top: x, size: n}`. |
+| `disjoint_set` | `basic`: every group, such as `{{0,3},{1},{2,4}}`; other kinds: `{components: k}`. |
+| `binary_trie`, `veb_tree` | Stored values in ascending order. |
+
+To teach `debug` another type, specialize `debug_detail::Printer<T>` with
+`static constexpr bool enabled = true;` and a static
+`print(debug_detail::Context&, const T&)`, as `debug_zzlib.hpp` does.
+
 ```cpp
 struct Point { int x, y; };
 DEBUG_STRUCT(Point, x, y)

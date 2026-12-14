@@ -1,9 +1,8 @@
 #ifndef ZZ_LIBRARY_MATRIX_HPP
 #define ZZ_LIBRARY_MATRIX_HPP
 
-#if defined(LOCAL) && !defined(ZZ_LIBRARY_DEBUG)
-#define ZZ_LIBRARY_DEBUG
-#endif
+#include "core/config.hpp"
+#include "core/traits.hpp"
 
 namespace zzlib {
 
@@ -40,10 +39,6 @@ struct max_plus_semiring {
 
 namespace detail {
 
-template<class T>
-inline constexpr bool matrix_is_integer_v =
-    std::is_integral_v<T> || std::is_same_v<T, __int128_t> || std::is_same_v<T, __uint128_t>;
-
 [[noreturn]] inline void matrix_fail_shape(const char* what) { throw std::invalid_argument(what); }
 
 } // namespace detail
@@ -54,13 +49,14 @@ inline constexpr bool matrix_is_integer_v =
 template<class T, class S = plus_times_semiring<T>>
 class matrix {
     static constexpr bool is_field_ops = std::is_same_v<S, plus_times_semiring<T>>;
-    static constexpr bool is_float = std::is_floating_point_v<T>;
-    static constexpr bool is_integer = detail::matrix_is_integer_v<T>;
+    // Complex<double> counts as floating point: pivot by abs() and compare with eps.
+    static constexpr bool is_float = detail::is_floating_like_v<T>;
+    static constexpr bool is_integer = detail::is_integer_v<T>;
 
 public:
     using value_type = T;
     using semiring = S;
-    using eps_type = std::conditional_t<is_float, T, double>;
+    using eps_type = std::conditional_t<is_float, detail::real_type_t<T>, double>;
 
     // Zero test tolerance for floating-point elimination (det, rank, inverse, solve, gauss).
     static inline eps_type eps = eps_type(1e-9);
@@ -386,7 +382,10 @@ private:
     }
 
     static bool is_zero(const T& x) {
-        if constexpr (is_float) return std::abs(x) <= eps;
+        if constexpr (is_float) {
+            using std::abs;  // abs(Complex) is found by argument-dependent lookup
+            return abs(x) <= eps;
+        }
         else return x == T(0);
     }
 
@@ -395,10 +394,11 @@ private:
     // Pivot for column c among rows [r, n): largest |x| for floating point, first nonzero otherwise.
     int find_pivot(int r, int c) const {
         if constexpr (is_float) {
+            using std::abs;
             int best = -1;
-            T best_abs = T(0);
+            eps_type best_abs = eps_type(0);
             for (int i = r; i < n_; ++i) {
-                const T v = std::abs(row(i)[c]);
+                const eps_type v = abs(row(i)[c]);
                 if (v > best_abs) { best_abs = v; best = i; }
             }
             return (best >= 0 && best_abs > eps) ? best : -1;

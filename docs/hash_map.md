@@ -43,7 +43,9 @@ use `std::hash`, which has known seed-independent collisions. A custom `Hash`
 is mixed with the seed afterwards, but keys that the custom hash itself maps to
 the same value will still collide.
 
-The default hash supports integral and enum keys, `std::string`, `std::string_view`, and recursively
+The default hash supports integral keys (including `__int128` / `zzlib::i128`
+under `-std=c++17`), enum keys, every type with a `std::hash` (so modint and
+`Complex` keys work), `std::string`, `std::string_view`, and recursively
 hashable `std::pair`, `std::vector`, `std::array`, `std::tuple`, ordered sets,
 and unordered sets. For other key types, provide a `Hash` callable. It is
 called as `hash(key)`; `KeyEqual` is called as

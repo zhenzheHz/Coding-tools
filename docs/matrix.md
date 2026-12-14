@@ -93,9 +93,11 @@ an integer `T` is a compile error.
 | `x` | One solution, with every free variable set to `0`. |
 | `basis` | A basis of the null space of `a`. Every solution is `x` plus a combination of these vectors, so the solution set has dimension `basis.size() = cols() - rank()`. |
 
-For floating-point `T`, elimination picks the pivot with the largest absolute
-value and treats `|x| <= matrix<T>::eps` as zero. The default `eps` is `1e-9`;
-change it with `matrix<double>::eps = 1e-12;`. For exact types such as modint,
+For floating-point `T`, and for `zzlib::Complex` of a floating-point type,
+elimination picks the pivot with the largest absolute value and treats
+`|x| <= matrix<T>::eps` as zero. The default `eps` is `1e-9`;
+change it with `matrix<double>::eps = 1e-12;` (`eps` of `matrix<cd>` is a
+`double`). For exact types such as modint,
 the first non-zero entry is the pivot.
 
 ## Semirings

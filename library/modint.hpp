@@ -1,9 +1,9 @@
 #ifndef ZZ_LIBRARY_MODINT_HPP
 #define ZZ_LIBRARY_MODINT_HPP
 
-#if defined(LOCAL) && !defined(ZZ_LIBRARY_DEBUG)
-#define ZZ_LIBRARY_DEBUG
-#endif
+#include "core/config.hpp"
+#include "core/hash.hpp"
+#include "core/traits.hpp"
 
 namespace zzlib {
 
@@ -28,7 +28,7 @@ inline std::uint32_t mod_inverse_u32(std::uint32_t a, std::uint32_t m) {
 // Reduces any built-in integer (including __int128) into [0, m).
 template<class I>
 std::uint32_t reduce_integer(I x, std::uint32_t m) {
-    if constexpr (std::is_signed_v<I> || std::is_same_v<I, __int128_t>) {
+    if constexpr (is_signed_integer_v<I>) {
         I r = x % static_cast<I>(m);
         if (r < 0) r += static_cast<I>(m);
         return static_cast<std::uint32_t>(r);
@@ -36,9 +36,6 @@ std::uint32_t reduce_integer(I x, std::uint32_t m) {
         return static_cast<std::uint32_t>(x % m);
     }
 }
-
-template<class I>
-inline constexpr bool is_modint_integer_v = std::is_integral_v<I> || std::is_same_v<I, __int128_t> || std::is_same_v<I, __uint128_t>;
 
 } // namespace detail
 
@@ -59,7 +56,7 @@ protected:
 public:
     modint_base() = default;
 
-    template<class I, std::enable_if_t<detail::is_modint_integer_v<I>, int> = 0>
+    template<class I, std::enable_if_t<detail::is_integer_v<I>, int> = 0>
     modint_base(I x) : v_(detail::reduce_integer(x, umod())) {}
 
     // Build from a value already in [0, mod) without reducing it.
@@ -246,5 +243,20 @@ public:
 };
 
 } // namespace zzlib
+
+// Lets modints be keys of zzlib::hash_map, std::unordered_map and std::unordered_set.
+namespace std {
+
+template<std::uint32_t MOD>
+struct hash<zzlib::static_modint<MOD>> {
+    size_t operator()(zzlib::static_modint<MOD> x) const { return static_cast<size_t>(zzlib::detail::splitmix64(x.val())); }
+};
+
+template<int Id>
+struct hash<zzlib::dynamic_modint<Id>> {
+    size_t operator()(zzlib::dynamic_modint<Id> x) const { return static_cast<size_t>(zzlib::detail::splitmix64(x.val())); }
+};
+
+} // namespace std
 
 #endif // ZZ_LIBRARY_MODINT_HPP

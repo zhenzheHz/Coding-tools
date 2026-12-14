@@ -1,29 +1,15 @@
 #ifndef ZZ_LIBRARY_HASH_MAP_HPP
 #define ZZ_LIBRARY_HASH_MAP_HPP
 
+#include "core/hash.hpp"
+#include "core/traits.hpp"
+
 namespace zzlib {
 
 namespace detail {
 
-inline std::uint64_t splitmix64(std::uint64_t x) {
-    x += 0x9e3779b97f4a7c15ULL;
-    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
-    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
-    return x ^ (x >> 31);
-}
-
 inline std::uint64_t hash_seed() {
-    static const std::uint64_t seed = [] {
-        std::uint64_t x = std::chrono::steady_clock::now().time_since_epoch().count();
-        try {
-            std::random_device rd;
-            x ^= static_cast<std::uint64_t>(rd()) << 32;
-            x ^= static_cast<std::uint64_t>(rd());
-        } catch (...) {}
-        static int anchor;
-        x ^= reinterpret_cast<std::uintptr_t>(&anchor);
-        return splitmix64(x);
-    }();
+    static const std::uint64_t seed = random_seed();
     return seed;
 }
 
@@ -51,7 +37,18 @@ inline std::uint64_t hash_sequence_begin(std::uint64_t seed, std::size_t size) {
 }
 
 inline std::uint64_t hash_append(std::uint64_t h, std::uint64_t x) {
-    return splitmix64(h + x);
+    return hash_combine(h, x);
+}
+
+// 128-bit integers are hashed as two 64-bit halves, so the high half is not lost.
+template<class I>
+std::uint64_t hash_integer(I x) {
+    if constexpr (is_int128_v<I>) {
+        const auto u = static_cast<__uint128_t>(x);
+        return hash_combine(static_cast<std::uint64_t>(u), static_cast<std::uint64_t>(u >> 64));
+    } else {
+        return static_cast<std::uint64_t>(x);
+    }
 }
 
 template<class Tuple, std::size_t... I>
@@ -76,9 +73,9 @@ struct default_hash {
 };
 
 template<class K>
-struct default_hash<K, std::enable_if_t<std::is_integral_v<K>>> {
+struct default_hash<K, std::enable_if_t<detail::is_integer_v<K>>> {
     std::uint64_t operator()(K key, std::uint64_t seed) const {
-        return detail::splitmix64(static_cast<std::uint64_t>(key) ^ seed);
+        return detail::splitmix64(detail::hash_integer(key) ^ seed);
     }
 };
 
@@ -216,7 +213,7 @@ namespace detail {
 
 template<class T>
 std::uint64_t hash_element(const T& x, std::uint64_t seed) {
-    if constexpr (std::is_integral_v<T>) return static_cast<std::uint64_t>(x);
+    if constexpr (is_integer_v<T>) return hash_integer(x);
     else if constexpr (std::is_enum_v<T>) {
         using U = std::underlying_type_t<T>;
         return static_cast<std::uint64_t>(static_cast<U>(x));

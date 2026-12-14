@@ -45,6 +45,8 @@
 //   struct Edge { int u, v; long long w; };
 //   DEBUG_STRUCT(Edge, u, v, w)  // Global scope, after the struct and before its first debug call; up to 16 fields.
 //   Types with operator<< (such as modint) do not need registration.
+//   zzlib's data structures (fenwick_tree, heap, disjoint_set, ...) print through debug_zzlib.hpp,
+//   which this file includes itself. Specialize debug_detail::Printer<T> to add any other type.
 //
 // All output goes to stderr. Line prefixes are colored when stderr is a terminal; rr passes -DDEBUG_COLOR=1
 // when its own output is a terminal. Set NO_COLOR=1, or define DEBUG_COLOR 0 / 1, to override.
@@ -185,8 +187,11 @@ template<class T> struct has_ostream<T, std::void_t<
 template<class T, class = void> struct has_size : std::false_type {};
 template<class T> struct has_size<T, std::void_t<decltype(std::size(std::declval<const T&>()))>> : std::true_type {};
 
-template<class T> struct StructPrinter { static constexpr bool enabled = false; };
-template<class T> struct has_debug_struct : std::bool_constant<StructPrinter<T>::enabled> {};
+// Extension point. Specialize Printer<T> with `enabled = true` and a static
+// print(Context&, const T&) to teach debug a type; it wins over every generic rule below.
+// DEBUG_STRUCT generates one, and debug_zzlib.hpp adds them for the zzlib data structures.
+template<class T> struct Printer { static constexpr bool enabled = false; };
+template<class T> struct has_printer : std::bool_constant<Printer<T>::enabled> {};
 
 template<class T> struct always_false : std::false_type {};
 
@@ -249,6 +254,40 @@ void print_float(Context& ctx, F value) {
 
 // Containers longer than DEBUG_MAX_ELEMS (default 50) keep only their first 20 and last 10 items:
 // {0,1,...,19,...70 more...,90,...,99}. Each nesting level is truncated separately.
+// How many items of a sequence of n to show at the front and back, and whether the middle is cut.
+struct Cut {
+    long long head, tail;
+    bool cut;
+};
+
+inline Cut cut_sizes(long long n) {
+    const long long limit = DEBUG_MAX_ELEMS;
+    const bool cut = limit > 0 && n > limit;
+    // Show 40% at the front and 20% at the back, so a cut always hides more than it costs.
+    return {cut ? std::max(1LL, limit * 2 / 5) : n, cut ? limit / 5 : 0, cut};
+}
+
+// Prints {f(0),f(1),...,f(n-1)} with the same cut as containers; f is called only for shown items.
+template<class F>
+void print_indexed(Context& ctx, long long n, F&& f) {
+    const Cut c = cut_sizes(n);
+    ctx.put('{');
+    for (long long i = 0; i < c.head; ++i) {
+        if (i) ctx.put(',');
+        print(ctx, f(i));
+    }
+    if (c.cut) {
+        ctx.write(",...");
+        ctx.write(std::to_string(n - c.head - c.tail));
+        ctx.write(" more...");
+        for (long long i = n - c.tail; i < n; ++i) {
+            ctx.put(',');
+            print(ctx, f(i));
+        }
+    }
+    ctx.put('}');
+}
+
 template<class T>
 void print_range(Context& ctx, const T& value) {
     auto print_item = [&](const auto& item) {
@@ -262,10 +301,7 @@ void print_range(Context& ctx, const T& value) {
     };
     const auto first = std::begin(value), last = std::end(value);
     const long long n = static_cast<long long>(std::distance(first, last));
-    const long long limit = DEBUG_MAX_ELEMS;
-    const bool cut = limit > 0 && n > limit;
-    // Show 40% at the front and 20% at the back, so a cut always hides more than it costs.
-    const long long head = cut ? std::max(1LL, limit * 2 / 5) : n, tail = cut ? limit / 5 : 0;
+    const auto [head, tail, cut] = cut_sizes(n);
 
     ctx.put('{');
     auto it = first;
@@ -378,8 +414,8 @@ void print(Context& ctx, const T& value) {
         print_stack(ctx, value);
     } else if constexpr (is_pq<U>::value) {
         print_pq(ctx, value);
-    } else if constexpr (has_debug_struct<U>::value) {
-        StructPrinter<U>::print(ctx, value);
+    } else if constexpr (has_printer<U>::value) {
+        Printer<U>::print(ctx, value);
     } else if constexpr (is_iterable<U>::value) {
         print_range(ctx, value);
     } else if constexpr (is_tuple_like<U>::value) {
@@ -930,7 +966,7 @@ inline void time_site(int line, const char* func) {
     } while (false);
 
 #define DEBUG_STRUCT(TYPE, ...) \
-    template<> struct debug_detail::StructPrinter<TYPE> { \
+    template<> struct debug_detail::Printer<TYPE> { \
         static constexpr bool enabled = true; \
         static void print(::debug_detail::Context& zz_ctx, const TYPE& zz_value) { \
             zz_ctx.put('{'); \
@@ -939,6 +975,9 @@ inline void time_site(int line, const char* func) {
             zz_ctx.put('}'); \
         } \
     };
+
+// Printers for zzlib's own types live apart from the std ones above.
+#include "debug_zzlib.hpp"
 
 #endif  // LOCAL
 

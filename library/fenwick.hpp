@@ -1,9 +1,7 @@
 #ifndef ZZ_LIBRARY_FENWICK_HPP
 #define ZZ_LIBRARY_FENWICK_HPP
 
-#if defined(LOCAL) && !defined(ZZ_LIBRARY_DEBUG)
-#define ZZ_LIBRARY_DEBUG
-#endif
+#include "core/config.hpp"
 
 namespace zzlib {
 

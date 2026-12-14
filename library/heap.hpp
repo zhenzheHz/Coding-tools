@@ -1,6 +1,8 @@
 #ifndef ZZ_LIBRARY_HEAP_HPP
 #define ZZ_LIBRARY_HEAP_HPP
 
+#include "core/config.hpp"
+
 namespace zzlib {
 
 struct minimum {};
@@ -392,7 +394,7 @@ public:
     // Raising priority: O(1) amortized. Lowering it: O(log n) amortized (children move to the root list).
     void update_key(handle_type handle, const T& value) {
         node* target = static_cast<node*>(handle);
-#ifdef LOCAL
+#ifdef ZZ_LIBRARY_DEBUG
         // Validating the handle walks the whole heap, so it only runs in local builds.
         if (!target || !contains(target)) throw std::invalid_argument("zzlib::heap<fibonacci>::update_key: invalid handle");
 #endif

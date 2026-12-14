@@ -1,6 +1,8 @@
 #ifndef ZZ_LIBRARY_SPARSE_TABLE_HPP
 #define ZZ_LIBRARY_SPARSE_TABLE_HPP
 
+#include "core/config.hpp"
+
 namespace zzlib {
 
 struct RMQ {};
@@ -56,7 +58,7 @@ private:
     }
 
     void check(std::size_t l, std::size_t r) const {
-#if defined(LOCAL) || defined(ZZ_LIBRARY_DEBUG)
+#ifdef ZZ_LIBRARY_DEBUG
         if (l > r || r >= n) { throw std::out_of_range("sparse_table: invalid range"); }
 #else
         (void)l; (void)r;

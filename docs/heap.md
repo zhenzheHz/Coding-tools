@@ -100,5 +100,5 @@ priority (for the default max-heap, makes it smaller) and throws
 value. For Dijkstra, use a min-heap (`std::greater<T>`) and `update_key` with
 the shorter distance. Handles must refer to live elements; do not use them
 after the corresponding element is removed or the heap is cleared. With
-`LOCAL`, a Fibonacci heap also checks that the handle belongs to it (an `O(n)`
+`LOCAL` or `ZZ_LIBRARY_DEBUG`, a Fibonacci heap also checks that the handle belongs to it (an `O(n)`
 walk), throwing `std::invalid_argument` otherwise.
