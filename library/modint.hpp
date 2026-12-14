@@ -28,12 +28,15 @@ inline std::uint32_t mod_inverse_u32(std::uint32_t a, std::uint32_t m) {
 // Reduces any built-in integer (including __int128) into [0, m).
 template<class I>
 std::uint32_t reduce_integer(I x, std::uint32_t m) {
+    // Work in a type of at least 64 bits: casting m to a narrow I (short, char) would truncate it.
     if constexpr (is_signed_integer_v<I>) {
-        I r = x % static_cast<I>(m);
-        if (r < 0) r += static_cast<I>(m);
+        using W = std::conditional_t<(sizeof(I) > 8), __int128_t, long long>;
+        W r = static_cast<W>(x) % static_cast<W>(m);
+        if (r < 0) r += static_cast<W>(m);
         return static_cast<std::uint32_t>(r);
     } else {
-        return static_cast<std::uint32_t>(x % m);
+        using W = std::conditional_t<(sizeof(I) > 8), __uint128_t, unsigned long long>;
+        return static_cast<std::uint32_t>(static_cast<W>(x) % m);
     }
 }
 
@@ -170,11 +173,17 @@ class combination {
         if (n < fact_.size()) return;
         std::size_t m = fact_.size();
         std::size_t target = std::max(n + 1, m * 2);
+        // n! is 0 from n = mod on, so inv_fact must start below mod: past it the
+        // inverse of 0 would make the whole new batch 0. Entries at or past mod stay 0.
+        const std::size_t mod = static_cast<std::size_t>(Mint::mod());
+        if (target > mod && n < mod) target = mod;
         fact_.resize(target);
         inv_fact_.resize(target);
         for (std::size_t i = m; i < target; ++i) fact_[i] = fact_[i - 1] * Mint(i);
-        inv_fact_[target - 1] = fact_[target - 1].inv();
-        for (std::size_t i = target - 1; i > m; --i) inv_fact_[i - 1] = inv_fact_[i] * Mint(i);
+        const std::size_t top = std::min(target, mod);  // inv_fact_ is filled below top only.
+        if (top <= m) return;
+        inv_fact_[top - 1] = fact_[top - 1].inv();
+        for (std::size_t i = top - 1; i > m; --i) inv_fact_[i - 1] = inv_fact_[i] * Mint(i);
     }
 
 public:

@@ -20,10 +20,12 @@ struct Input {
         return static_cast<unsigned char>(buffer[pos++]);
     }
 
-    // Give back the character that ended a token, so a following getline sees the
+    // Give back the whitespace that ended a token, so a following getline sees the
     // rest of that line, as with std::cin. get_char just took it from buffer[pos - 1].
+    // Any other terminator (the ',' in "1,2,3") stays consumed: giving it back would make
+    // every later read stop on it again without progress.
     void unget(int c) {
-        if (c != EOF) --pos;
+        if (c != EOF && c <= ' ') --pos;
     }
 
     int skip_space() {
