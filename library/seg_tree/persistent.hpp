@@ -3,7 +3,7 @@
 
 #include "core.hpp"
 
-namespace zz_library {
+namespace zzlib {
 
 template <class T>
 class Segment_tree<T, persistent> {
@@ -39,19 +39,19 @@ private:
 #ifdef ZZ_LIBRARY_DEBUG
     void check_version(int version) const {
         if (version < 0 || static_cast<std::size_t>(version) >= roots.size()) {
-            throw std::out_of_range("zz_library::Segment_tree< T, persistent >: version out of range");
+            throw std::out_of_range("zzlib::Segment_tree< T, persistent >: version out of range");
         }
     }
 
     void check_range(int left, int right) const {
         if (left < 0 || right >= n || left > right) {
-            throw std::out_of_range("zz_library::Segment_tree< T, persistent >: invalid range");
+            throw std::out_of_range("zzlib::Segment_tree< T, persistent >: invalid range");
         }
     }
 
     void check_index(int index) const {
         if (index < 0 || index >= n) {
-            throw std::out_of_range("zz_library::Segment_tree< T, persistent >: index out of range");
+            throw std::out_of_range("zzlib::Segment_tree< T, persistent >: index out of range");
         }
     }
 #endif
@@ -113,9 +113,11 @@ private:
         else current.add_tag += value;
     }
 
-    void push(int node, int left, int right) {
+    // Hands a pending tag to fresh copies of both children. Returns whether it did, in
+    // which case the children already belong to this version and need no second copy.
+    bool push(int node, int left, int right) {
         const Node& current = nodes[static_cast<std::size_t>(node)];
-        if (left == right || (!current.has_assignment && current.add_tag == T())) return;
+        if (left == right || (!current.has_assignment && current.add_tag == T())) return false;
 
         const int middle = left + (right - left) / 2;
         const int left_length = middle - left + 1;
@@ -140,6 +142,7 @@ private:
         nodes[static_cast<std::size_t>(node)].has_assignment = false;
         nodes[static_cast<std::size_t>(node)].assign_tag = T();
         nodes[static_cast<std::size_t>(node)].add_tag = T();
+        return true;
     }
 
     void update_range(int node, int left, int right, int query_left, int query_right, const T& value, bool is_assignment) {
@@ -149,18 +152,18 @@ private:
             return;
         }
 
-        push(node, left, right);
+        const bool children_owned = push(node, left, right);
         const int middle = left + (right - left) / 2;
         int left_child = nodes[static_cast<std::size_t>(node)].left_child;
         int right_child = nodes[static_cast<std::size_t>(node)].right_child;
         if (query_left <= middle) {
-            left_child = clone_node(left_child);
+            if (!children_owned) left_child = clone_node(left_child);
             nodes[static_cast<std::size_t>(node)].left_child = left_child;
             update_range(left_child, left, middle, query_left, query_right,
                          value, is_assignment);
         }
         if (query_right > middle) {
-            right_child = clone_node(right_child);
+            if (!children_owned) right_child = clone_node(right_child);
             nodes[static_cast<std::size_t>(node)].right_child = right_child;
             update_range(right_child, middle + 1, right, query_left, query_right,
                          value, is_assignment);
@@ -264,11 +267,13 @@ public:
         return static_cast<int>(roots.size()) - 1;
     }
 
-    int update(int left, int right, const T& value) {
+    // add(l, r, x) / add(v, l, r, x): range add. add(i, x): point add on the latest
+    // version; from an older version use add(v, i, i, x).
+    int add(int left, int right, const T& value) {
         return update_from(latest_version(), left, right, value, false);
     }
 
-    int update(int version, int left, int right, const T& value) {
+    int add(int version, int left, int right, const T& value) {
         return update_from(version, left, right, value, false);
     }
 
@@ -282,10 +287,6 @@ public:
 
     int add(int index, const T& value) {
         return update_from(latest_version(), index, index, value, false);
-    }
-
-    int add(int version, int index, const T& value) {
-        return update_from(version, index, index, value, false);
     }
 
     int set(int index, const T& value) {
@@ -306,6 +307,19 @@ public:
         check_range(left, right);
 #endif
         return query_range(roots[static_cast<std::size_t>(version)], 0, n - 1, left, right, Tag{}).sum;
+    }
+
+    // Value at index in the latest / a given version.
+    T get(int index) const {
+        return get(latest_version(), index);
+    }
+
+    T get(int version, int index) const {
+#ifdef ZZ_LIBRARY_DEBUG
+        check_version(version);
+        check_index(index);
+#endif
+        return query_range(roots[static_cast<std::size_t>(version)], 0, n - 1, index, index, Tag{}).sum;
     }
 
     T query_min(int left, int right) const {
@@ -333,6 +347,6 @@ public:
     }
 };
 
-} // namespace zz_library
+} // namespace zzlib
 
 #endif // ZZ_LIBRARY_SEG_TREE_PERSISTENT_HPP

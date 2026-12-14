@@ -10,7 +10,7 @@ Include `<bits/stdc++.h>` before the library. The extensionless header
 #include <hash_map>
 
 int main() {
-    zz_library::hash_map<std::string, int> frequency;
+    zzlib::hash_map<std::string, int> frequency;
     ++frequency["apple"];
     frequency.try_emplace("pear", 2);
     if (frequency.contains("apple")) {
@@ -21,18 +21,29 @@ int main() {
 
 ## Template parameters and namespace
 
-The public type is `zz_library::hash_map<K, V, Hash, KeyEqual>`. `K` and `V`
+The public type is `zzlib::hash_map<K, V, Hash, KeyEqual>`. `K` and `V`
 are the key and mapped types; `Hash` and `KeyEqual` default to the library's
 hash and `std::equal_to<K>`. The type and supported hash helpers live in the
-`zz_library` namespace.
+`zzlib` namespace.
 
 ## Shared behavior
 
-The map uses open addressing, a randomized per-container seed, and a maximum
-load factor of `0.6`. Lookup, insertion, and erasure take expected `O(1)` time
-and worst-case `O(n)` time. Iteration order is unspecified.
+The map is an open-addressing table in the style of SwissTable: one control
+byte per slot holds 7 hash bits, and lookups compare eight control bytes at a
+time before touching any key. The maximum load factor is `7/8`. A default map
+allocates nothing until its first insertion. Lookup, insertion, and erasure
+take expected `O(1)` time and worst-case `O(n)` time. Iteration order is
+unspecified.
 
-The default hash supports integral and enum keys, `std::string`, and recursively
+Anti-hash tests: every container draws its own random seed at runtime (from
+`random_device`, the clock, and an address), and every default hash mixes that
+seed in. Test data written in advance cannot know the seed, so it cannot force
+collisions. This holds for integers, strings, and composite keys. Strings never
+use `std::hash`, which has known seed-independent collisions. A custom `Hash`
+is mixed with the seed afterwards, but keys that the custom hash itself maps to
+the same value will still collide.
+
+The default hash supports integral and enum keys, `std::string`, `std::string_view`, and recursively
 hashable `std::pair`, `std::vector`, `std::array`, `std::tuple`, ordered sets,
 and unordered sets. For other key types, provide a `Hash` callable. It is
 called as `hash(key)`; `KeyEqual` is called as

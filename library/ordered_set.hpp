@@ -1,9 +1,10 @@
 #ifndef ZZ_LIBRARY_ORDERED_SET_HPP
 #define ZZ_LIBRARY_ORDERED_SET_HPP
 
-namespace zz_library {
+namespace zzlib {
 
-template<class T>
+// Compare must be default-constructible (std::less, std::greater, a stateless struct).
+template<class T, class Compare = std::less<T>>
 struct ordered_set {
     using value_type = T;
     using size_type = std::size_t;
@@ -61,7 +62,7 @@ private:
     }
 
     static bool less_than(const T& a, const T& b) {
-        return std::less<T>{}(a, b);
+        return Compare{}(a, b);
     }
 
     static bool equivalent(const T& a, const T& b) {
@@ -621,6 +622,12 @@ public:
             }
         }
         return end();
+    }
+
+    // Erase the k-th smallest element (zero-based); returns the iterator after it.
+    iterator erase_by_order(size_type k) {
+        iterator it = find_by_order(k);
+        return it == end() ? end() : erase(it);
     }
 
     size_type order_of_key(const T& x) const {

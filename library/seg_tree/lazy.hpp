@@ -3,7 +3,7 @@
 
 #include "core.hpp"
 
-namespace zz_library {
+namespace zzlib {
 
 template <class T>
 class Segment_tree<T, lazy> {
@@ -11,14 +11,11 @@ private:
     static constexpr int domain_left = 0;
     static constexpr int domain_right = 1'000'000'000;
 
+    // 64 bytes for T = long long: one cache line per node.
     struct Node {
         T minimum{};
         T maximum{};
         T sum{};
-        T first{};
-        T last{};
-        // gcd(values[l..r]) = gcd(abs(first), gcd(adjacent differences)).
-        T diff_gcd{};
         T add_tag{};
         T assign_tag{};
         int left = 0;
@@ -28,35 +25,70 @@ private:
         bool has_assign = false;
     };
 
-    struct Info {
-        T minimum{};
-        T maximum{};
-        T sum{};
+    // GCD data lives beside the nodes (same index) and exists only after the first
+    // query_gcd. gcd(values[l..r]) = gcd(first, gcd of adjacent differences).
+    struct Gcd_node {
         T first{};
         T last{};
         T diff_gcd{};
-        int min_index = 0;
-        int max_index = 0;
-        bool valid = false;
     };
 
+    // What one query needs. Each query kind fills and merges only its own fields,
+    // so query_sum never touches GCDs or extremum positions.
+    enum Kind { SUM, MIN, MAX, GCD };
+
+    struct Info {
+        T value{};       // sum, minimum or maximum; first value for GCD
+        T last{};        // GCD only
+        T diff_gcd{};    // GCD only
+        int index = 0;   // MIN / MAX: leftmost position of the extremum
+    };
+
+    // Mutable because query_gcd (a const query) builds GCD data on first use.
     std::vector<Node> nodes{Node{}};
+    mutable std::vector<Gcd_node> gcd_nodes;
     std::vector<int> free_nodes;
     int root = 0;
+    // GCD fields are maintained only after the first query_gcd, so other workloads
+    // skip two GCDs on every pull.
+    mutable bool gcd_enabled = false;
 
     static T absolute(T value) {
         return value < T() ? -value : value;
     }
 
-    static T gcd(T left, T right) {
-        left = absolute(left);
-        right = absolute(right);
-        while (right != T()) {
-            T remainder = left % right;
-            left = right;
-            right = remainder;
+    static T gcd(const T& left, const T& right) {
+        return detail::seg_gcd(left, right);
+    }
+
+    static T diff_gcd_of(const Gcd_node& lhs, const Gcd_node& rhs) {
+        // A GCD of 1 cannot shrink further, so skip the second call then.
+        T result = gcd(lhs.diff_gcd, rhs.diff_gcd);
+        if (result != T(1)) result = gcd(result, lhs.last - rhs.first);
+        return result;
+    }
+
+    // Build GCD data bottom-up. A childless node is one uniform value; a node with
+    // children sees them shifted by its own pending add (an assigned node has none).
+    void rebuild_gcd(int index) const {
+        const Node& node = nodes[static_cast<std::size_t>(index)];
+        Gcd_node& g = gcd_nodes[static_cast<std::size_t>(index)];
+        if (!node.left && !node.right) {
+            g = {node.minimum, node.minimum, T()};
+            return;
         }
-        return left;
+        if (node.left) rebuild_gcd(node.left);
+        if (node.right) rebuild_gcd(node.right);
+        const Gcd_node& a = gcd_nodes[static_cast<std::size_t>(node.left)];
+        const Gcd_node& b = gcd_nodes[static_cast<std::size_t>(node.right)];
+        g = {a.first + node.add_tag, b.last + node.add_tag, diff_gcd_of(a, b)};
+    }
+
+    void enable_gcd() const {
+        if (gcd_enabled) return;
+        gcd_nodes.assign(nodes.size(), Gcd_node{});
+        if (root) rebuild_gcd(root);
+        gcd_enabled = true;
     }
 
     static int midpoint(int left, int right) {
@@ -70,13 +102,13 @@ private:
 #ifdef ZZ_LIBRARY_DEBUG
     static void check_range(int left, int right) {
         if (left < domain_left || right > domain_right || left > right) {
-            throw std::out_of_range("zz_library::Segment_tree< T, lazy >: invalid range");
+            throw std::out_of_range("zzlib::Segment_tree< T, lazy >: invalid range");
         }
     }
 
     static void check_index(int index) {
         if (index < domain_left || index > domain_right) {
-            throw std::out_of_range("zz_library::Segment_tree< T, lazy >: index out of range");
+            throw std::out_of_range("zzlib::Segment_tree< T, lazy >: index out of range");
         }
     }
 #endif
@@ -84,11 +116,13 @@ private:
     int allocate_node() {
         if (free_nodes.empty()) {
             nodes.emplace_back();
+            if (gcd_enabled) gcd_nodes.emplace_back();
             return static_cast<int>(nodes.size() - 1);
         }
         const int index = free_nodes.back();
         free_nodes.pop_back();
         nodes[static_cast<std::size_t>(index)] = Node{};
+        if (gcd_enabled) gcd_nodes[static_cast<std::size_t>(index)] = Gcd_node{};
         return index;
     }
 
@@ -112,9 +146,7 @@ private:
         node.minimum = value;
         node.maximum = value;
         node.sum = sum_for(value, left, right);
-        node.first = value;
-        node.last = value;
-        node.diff_gcd = T();
+        if (gcd_enabled) gcd_nodes[static_cast<std::size_t>(index)] = {value, value, T()};
         node.left = 0;
         node.right = 0;
         node.min_index = left;
@@ -129,8 +161,11 @@ private:
         node.minimum += value;
         node.maximum += value;
         node.sum += sum_for(value, left, right);
-        node.first += value;
-        node.last += value;
+        if (gcd_enabled) {
+            Gcd_node& g = gcd_nodes[static_cast<std::size_t>(index)];
+            g.first += value;
+            g.last += value;
+        }
         if (!node.left && !node.right) {
             node.min_index = left;
             node.max_index = left;
@@ -177,9 +212,11 @@ private:
 
         Node& node = nodes[static_cast<std::size_t>(index)];
         node.sum = lhs.sum + rhs.sum;
-        node.first = lhs.first;
-        node.last = rhs.last;
-        node.diff_gcd = gcd(gcd(lhs.diff_gcd, rhs.diff_gcd), absolute(lhs.last - rhs.first));
+        if (gcd_enabled) {
+            const Gcd_node& a = gcd_nodes[static_cast<std::size_t>(child_left)];
+            const Gcd_node& b = gcd_nodes[static_cast<std::size_t>(child_right)];
+            gcd_nodes[static_cast<std::size_t>(index)] = {a.first, b.last, diff_gcd_of(a, b)};
+        }
 
         const T left_min = child_left ? lhs.minimum : T();
         const T right_min = child_right ? rhs.minimum : T();
@@ -291,73 +328,55 @@ private:
         return index;
     }
 
+    template <Kind K>
     static Info merge(const Info& left, const Info& right) {
-        if (!left.valid) return right;
-        if (!right.valid) return left;
-        Info result;
-        result.valid = true;
-        result.sum = left.sum + right.sum;
-        result.first = left.first;
-        result.last = right.last;
-        result.diff_gcd = gcd(gcd(left.diff_gcd, right.diff_gcd), absolute(left.last - right.first));
-        if (left.minimum <= right.minimum) {
-            result.minimum = left.minimum;
-            result.min_index = left.min_index;
+        if constexpr (K == SUM) {
+            return {left.value + right.value, T(), T(), 0};
+        } else if constexpr (K == MIN) {
+            return right.value < left.value ? right : left;
+        } else if constexpr (K == MAX) {
+            return left.value < right.value ? right : left;
         } else {
-            result.minimum = right.minimum;
-            result.min_index = right.min_index;
+            Info result{left.value, right.last, gcd(left.diff_gcd, right.diff_gcd), 0};
+            if (result.diff_gcd != T(1)) result.diff_gcd = gcd(result.diff_gcd, left.last - right.value);
+            return result;
         }
-        if (left.maximum >= right.maximum) {
-            result.maximum = left.maximum;
-            result.max_index = left.max_index;
-        } else {
-            result.maximum = right.maximum;
-            result.max_index = right.max_index;
-        }
-        return result;
     }
 
+    // A fully covered piece [left, right] seen through the ancestors' pending tags.
+    template <Kind K>
+    Info covered(int index, int left, int right, bool carry_assign, const T& carry_assign_value, const T& carry_add) const {
+        if (carry_assign) {
+            if constexpr (K == SUM) return {sum_for(carry_assign_value, left, right), T(), T(), 0};
+            else if constexpr (K == GCD) return {carry_assign_value, carry_assign_value, T(), 0};
+            else return {carry_assign_value, T(), T(), left};
+        }
+        if (!index) {
+            if constexpr (K == SUM) return {sum_for(carry_add, left, right), T(), T(), 0};
+            else if constexpr (K == GCD) return {carry_add, carry_add, T(), 0};
+            else return {carry_add, T(), T(), left};
+        }
+        const Node& node = nodes[static_cast<std::size_t>(index)];
+        if constexpr (K == SUM) return {node.sum + sum_for(carry_add, left, right), T(), T(), 0};
+        else if constexpr (K == MIN) return {node.minimum + carry_add, T(), T(), node.min_index};
+        else if constexpr (K == MAX) return {node.maximum + carry_add, T(), T(), node.max_index};
+        else {
+            const Gcd_node& g = gcd_nodes[static_cast<std::size_t>(index)];
+            return {g.first + carry_add, g.last + carry_add, g.diff_gcd, 0};
+        }
+    }
+
+    template <Kind K>
     Info query_rec(int index, int left, int right, int query_left, int query_right, bool carry_assign, const T& carry_assign_value, const T& carry_add) const {
         if (query_left <= left && right <= query_right) {
-            Info result;
-            result.valid = true;
-            if (index) {
-                const Node& node = nodes[static_cast<std::size_t>(index)];
-                result.minimum = node.minimum;
-                result.maximum = node.maximum;
-                result.sum = node.sum;
-                result.first = node.first;
-                result.last = node.last;
-                result.diff_gcd = node.diff_gcd;
-                result.min_index = node.min_index;
-                result.max_index = node.max_index;
-            } else {
-                result.min_index = left;
-                result.max_index = left;
-            }
-            if (carry_assign) {
-                result.minimum = carry_assign_value;
-                result.maximum = carry_assign_value;
-                result.sum = sum_for(carry_assign_value, left, right);
-                result.first = carry_assign_value;
-                result.last = carry_assign_value;
-                result.diff_gcd = T();
-                result.min_index = left;
-                result.max_index = left;
-            } else if (carry_add != T()) {
-                result.minimum += carry_add;
-                result.maximum += carry_add;
-                result.sum += sum_for(carry_add, left, right);
-                result.first += carry_add;
-                result.last += carry_add;
-            }
-            return result;
+            return covered<K>(index, left, right, carry_assign, carry_assign_value, carry_add);
         }
 
         // Queries carry pending ancestor tags without pushing or allocating nodes.
         bool next_assign = carry_assign;
         T next_assign_value = carry_assign_value;
         T next_add = carry_add;
+        int child_left = 0, child_right = 0;
         if (!carry_assign && index) {
             const Node& node = nodes[static_cast<std::size_t>(index)];
             if (node.has_assign) {
@@ -366,27 +385,28 @@ private:
                 next_add = T();
             } else {
                 next_add = node.add_tag + carry_add;
+                child_left = node.left;
+                child_right = node.right;
             }
         }
 
         const int middle = midpoint(left, right);
-        const int child_left = index ? nodes[static_cast<std::size_t>(index)].left : 0;
-        const int child_right = index ? nodes[static_cast<std::size_t>(index)].right : 0;
         if (query_right <= middle) {
-            return query_rec(child_left, left, middle, query_left, query_right, next_assign, next_assign_value, next_add);
+            return query_rec<K>(child_left, left, middle, query_left, query_right, next_assign, next_assign_value, next_add);
         }
         if (query_left > middle) {
-            return query_rec(child_right, middle + 1, right, query_left, query_right, next_assign, next_assign_value, next_add);
+            return query_rec<K>(child_right, middle + 1, right, query_left, query_right, next_assign, next_assign_value, next_add);
         }
-        return merge(query_rec(child_left, left, middle, query_left, query_right, next_assign, next_assign_value, next_add),
-                     query_rec(child_right, middle + 1, right, query_left, query_right, next_assign, next_assign_value, next_add));
+        return merge<K>(query_rec<K>(child_left, left, middle, query_left, query_right, next_assign, next_assign_value, next_add),
+                        query_rec<K>(child_right, middle + 1, right, query_left, query_right, next_assign, next_assign_value, next_add));
     }
 
+    template <Kind K>
     Info query_info(int left, int right) const {
 #ifdef ZZ_LIBRARY_DEBUG
         check_range(left, right);
 #endif
-        return query_rec(root, domain_left, domain_right, left, right, false, T(), T());
+        return query_rec<K>(root, domain_left, domain_right, left, right, false, T(), T());
     }
 
 public:
@@ -399,12 +419,14 @@ public:
     void init(const std::vector<T>& values) {
 #ifdef ZZ_LIBRARY_DEBUG
         if (values.size() > static_cast<std::size_t>(domain_right + 1)) {
-            throw std::length_error("zz_library::Segment_tree< T, lazy >: initial vector exceeds domain");
+            throw std::length_error("zzlib::Segment_tree< T, lazy >: initial vector exceeds domain");
         }
 #endif
         std::vector<Node>().swap(nodes);
         nodes.emplace_back();
         std::vector<int>().swap(free_nodes);
+        std::vector<Gcd_node>().swap(gcd_nodes);
+        gcd_enabled = false;
         root = values.empty() ? 0 : build(values, domain_left, domain_right);
     }
 
@@ -422,7 +444,7 @@ public:
         root = update_add(root, domain_left, domain_right, index, index, value);
     }
 
-    void update(int left, int right, const T& value) {
+    void add(int left, int right, const T& value) {
 #ifdef ZZ_LIBRARY_DEBUG
         check_range(left, right);
 #endif
@@ -437,28 +459,37 @@ public:
     }
 
     T query_min(int left, int right) const {
-        return query_info(left, right).minimum;
+        return query_info<MIN>(left, right).value;
     }
 
     T query_max(int left, int right) const {
-        return query_info(left, right).maximum;
+        return query_info<MAX>(left, right).value;
     }
 
     int where_min(int left, int right) const {
-        return query_info(left, right).min_index;
+        return query_info<MIN>(left, right).index;
     }
 
     int where_max(int left, int right) const {
-        return query_info(left, right).max_index;
+        return query_info<MAX>(left, right).index;
     }
 
     T query_sum(int left, int right) const {
-        return query_info(left, right).sum;
+        return query_info<SUM>(left, right).value;
     }
 
     T query_gcd(int left, int right) const {
-        const Info info = query_info(left, right);
-        return gcd(absolute(info.first), info.diff_gcd);
+        enable_gcd();
+        const Info info = query_info<GCD>(left, right);
+        return gcd(info.value, info.diff_gcd);
+    }
+
+    // Current value at index.
+    T get(int index) const {
+#ifdef ZZ_LIBRARY_DEBUG
+        check_index(index);
+#endif
+        return query_info<SUM>(index, index).value;
     }
 
     int size() const {
@@ -470,6 +501,6 @@ public:
     }
 };
 
-} // namespace zz_library
+} // namespace zzlib
 
 #endif // ZZ_LIBRARY_SEG_TREE_LAZY_HPP

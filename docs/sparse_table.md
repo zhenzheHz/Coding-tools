@@ -11,7 +11,7 @@ Include `<bits/stdc++.h>` before the library. The extensionless header
 
 int main() {
     std::vector<int> values{5, 2, 7, 3};
-    zz_library::sparse_table<int, zz_library::RMQ> rmq(values);
+    zzlib::sparse_table<int, zzlib::RMQ> rmq(values);
     int minimum = rmq.query_min(1, 3);
     int maximum = rmq.query_max(1, 3);
 }
@@ -19,9 +19,9 @@ int main() {
 
 ## Template parameters and namespace
 
-The public type is `zz_library::sparse_table<T, Type>`. `T` is the element
+The public type is `zzlib::sparse_table<T, Type>`. `T` is the element
 type; `Type` selects the compile-time operation. There is no default operation
-tag. All tags and the class live in the `zz_library` namespace.
+tag. All tags and the class live in the `zzlib` namespace.
 
 | Type tag | Query API | Requirements |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ Queries require a non-empty valid range. In debug mode (`LOCAL` or
 
 | Operation | Complexity |
 | --- | --- |
-| Build / `init(values)` | `O(n log n)` time and memory. `RMQ` stores separate min and max tables. |
+| Build / `init(values)` | `O(n log n)` time and memory. `RMQ` keeps separate min and max tables and builds each on its first query, so using only one side builds only one table. |
 | Range query | `O(1)` |
 | `size()` / `empty()` | `O(1)` |
 
@@ -50,9 +50,9 @@ static; call `init` to replace the sequence.
 ## Other operation tags
 
 ```cpp
-zz_library::sparse_table<int, zz_library::GCD> gcd_table(values);
+zzlib::sparse_table<int, zzlib::GCD> gcd_table(values);
 int divisor = gcd_table.query(0, 3);
 
-zz_library::sparse_table<unsigned, zz_library::AND> and_table(bits);
+zzlib::sparse_table<unsigned, zzlib::AND> and_table(bits);
 unsigned common_bits = and_table.query(0, 3);
 ```

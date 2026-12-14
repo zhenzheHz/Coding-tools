@@ -8,21 +8,30 @@ message() {
     else printf '> %s\n' "$1"; fi
 }
 open_editor=1
-if (( $# == 2 )) && [[ $1 == -t ]]; then
+if (( $# == 2 )) && [[ $1 == -io ]]; then
     open_editor=0
     name=$2
 elif (( $# == 1 )); then
     name=$1
 else
-    message 'Usage: mkpy [-t] <filename[.py]>' "$ORANGE"
+    message 'Usage: mkpy [-io] <filename[.py]>' "$ORANGE"
     exit 2
 fi
 [[ $name == *.py ]] || name="$name.py"
 [[ ! -e $name ]] || { message "File already exists: $name" "$ORANGE"; exit 1; }
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-"$script_dir/codeheader" '#' > "$name"
+if (( open_editor )); then
+    "$script_dir/codeheader" '#' > "$name"
+else
+    template=${CP_PY_TEMPLATE:-${CP_LIBRARY:-$script_dir/../library}/default_code_py.py}
+    [[ -f $template ]] || { message "Cannot find template: $template" "$ORANGE"; exit 1; }
+    header=$(mktemp)
+    trap 'rm -f "$header"' EXIT
+    "$script_dir/codeheader" '#' > "$header"
+    cat "$header" "$template" > "$name"
+fi
 printf '%s\n' "$name" > .cp-tools-current
-message 'Builded.' "$GREEN"
+message "Created $name." "$GREEN"
 (( open_editor )) || exit 0
 editor=${CODE_EDITOR:-${EDITOR:-code}}
 if command -v "$editor" >/dev/null 2>&1; then

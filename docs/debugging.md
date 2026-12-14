@@ -2,7 +2,7 @@
 
 ## Include and enable
 
-Include `<bits/stdc++.h>` first, then `<debug.hpp>`. The macros are active only when `LOCAL` is defined. Without `LOCAL`, debug and tracing macros do not print; `trace_return(value)` still behaves as `return value`.
+Include `<bits/stdc++.h>` first, then `<debug.hpp>`. The macros are active only when `LOCAL` is defined. Without `LOCAL`, debug and tracing macros do not print; `TRACE_RET(value)` still behaves as `return value`.
 
 ```cpp
 #include <bits/stdc++.h>
@@ -14,17 +14,37 @@ int main() {
 }
 ```
 
+With GCC, the printing helpers are compiled with `-O0` even when the program uses `-O2`, which roughly halves the extra compile time that `debug(...)` calls add. Only the debug code is affected; the solution itself is still optimized.
+
 `<slow>` includes `<debug.hpp>` automatically. `rr` compiles with `-DLOCAL`; `ccb` preprocesses without `LOCAL`, so debug output is removed while program control flow remains intact. All debug output goes to `stderr`.
 
-## Variables and checks
+## Variables
 
 | Macro | Description |
 | --- | --- |
 | `debug(a, b, ...)` | Print expression names and values. |
-| `debug_if(condition, a, b, ...)` | Print values only when the condition is true. |
-| `debug_limit(k, a, b, ...)` | Print at most `k` times per source line, then report once that output was suppressed. |
-| `debug_once(a, b, ...)` | Print once per source line. |
-| `ensure(condition, a, b, ...)` | If false, print the condition, location, and values, then abort. |
+| `debug_limit(k, a, b, ...)` | Print at most `k` times for this source line, then say once that further output is hidden. Useful inside loops. |
+| `debug_if(cond, a, b, ...)` | Print only when `cond` is true. |
+| `debug_range(a, l, r)` | Print the closed range `a[l..r]` of a container, C array, or pointer. |
+| `debug_arr(a, n)` | Same as `debug_range(a, 0, n - 1)`: the used part of a global array such as `int a[N]`. |
+| `debug_bin(x)` / `debug_bin(x, width)` | Print an integer in binary, most significant bit first, followed by its decimal value. |
+
+```text
+[L5 main] a[2..5] = {4,1,5,9}
+[L6 main] mask = 0b00000101 (5)
+```
+
+`debug_range` skips the part of the range outside a known size and says what it printed, for example `(size 8, printed [0..7])`. Pointers have no known size, so the range is trusted. `debug_bin` without a width drops leading zeros; a negative value shows every bit of its type.
+
+Each line starts with `[L<line> <function>]`, colored when `stderr` is a terminal. `rr` captures `stderr` in a file, so it passes `-DDEBUG_COLOR=1` itself when its own output is a terminal. Set `NO_COLOR=1`, or compile with `-DDEBUG_COLOR=0` / `-DDEBUG_COLOR=1`, to override.
+
+Containers with more than 50 items are shortened to their first 20 and last 10 items, so printing a large array does not flood the output:
+
+```text
+[L8 main] v = {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,...70 more...,90,91,92,93,94,95,96,97,98,99}
+```
+
+Each nesting level is shortened separately. To change the limit, define `DEBUG_MAX_ELEMS` before including the header (`0` never shortens), or print a sub-range with `debug(vector(v.begin() + l, v.begin() + r))`.
 
 Supported values include arithmetic types, strings, pointers, pairs, tuples, bitsets, optionals, variants, standard containers, and 128-bit integers. Types with `operator<<` are also supported. Register other structs with `DEBUG_STRUCT` at global scope after defining the type and before printing it; up to 16 fields can be listed.
 
@@ -40,7 +60,7 @@ int main() {
 
 ## 2D and 3D grids
 
-`debug2` and `debug3` print aligned cells with row and column indices. Vectors, arrays, and deques provide their own dimensions; C arrays need explicit dimensions.
+`debug2` and `debug3` print aligned cells with row and column indices. Without explicit dimensions, the size is inferred from the container; rows may have different lengths (such as adjacency lists), and missing cells are left blank.
 
 ```cpp
 debug2(grid);                 // Infer dimensions.
@@ -55,35 +75,50 @@ For grid cells, `char` values are unquoted and `bool` values are printed as `1` 
 
 ## Recursion tracing
 
-Put `TRACE(args...)` at the start of a function. It prints the function name and arguments, tracks nesting depth, and prints a closing brace when the function scope exits. Use `trace_return(value)` for traced returns; it logs the returned value and returns it. In a `void` function, use `trace_return()`.
+Put `TRACE(args...)` on the first line of a function, and write `TRACE_RET(value)` instead of `return value;` to show the returned value. In a `void` function, use `TRACE_RET()` or simply let the function end.
 
 ```cpp
 int fib(int n) {
     TRACE(n);
-    if (n < 2) trace_return(n);
-    trace_return(fib(n - 1) + fib(n - 2));
+    if (n < 2) TRACE_RET(n);
+    TRACE_RET(fib(n - 1) + fib(n - 2));
 }
 ```
 
-`TRACE_DEPTH()` returns the current recursion depth. Without `LOCAL`, `TRACE(...)` is removed, `TRACE_DEPTH()` is `0`, and `trace_return(value)` becomes `return value`.
+Calling `fib(3)` prints:
 
-## Timing and memory
+```text
+┌ fib(n = 3)
+│ ┌ fib(n = 2)
+│ │ fib(n = 1) → 1
+│ │ fib(n = 0) → 0
+│ └ fib(n = 2) → 1
+│ fib(n = 1) → 1
+└ fib(n = 3) → 2
+```
 
-| Macro | Description |
-| --- | --- |
-| `TIMER("label")` | Print elapsed time when the current scope exits. The label is optional. |
-| `TIC()` | Save a timestamp. |
-| `TOC("label")` | Print elapsed time since the last `TIC()`; before any `TIC()`, measure from program startup. |
-| `MEM_USAGE("label")` | On Linux, print current RSS, peak RSS, and peak virtual memory. Other platforms report that the measurement is unavailable. |
+- A call that makes no nested calls is shown on one line: `fib(n = 1) → 1`.
+- A call with nested calls opens with `┌` and closes with `└`; the closing line repeats the call and shows its result, so you can match them even when far apart.
+- `debug(...)` inside a traced function is indented to the same level.
+
+`TRACE_DEPTH()` returns the current recursion depth. Using `TRACE_RET` without `TRACE` fails to compile with an error naming `TRACE_RET_requires_TRACE_at_function_start`. Without `LOCAL`, `TRACE(...)` is removed, `TRACE_DEPTH()` is `0`, and `TRACE_RET(value)` becomes `return value`.
+
+## Assertions and timing
+
+`debug_assert(condition, values...)` does nothing while the condition holds. When it fails, it prints the condition and the listed values, then aborts (exit code `134`):
 
 ```cpp
-TIC();
-run_algorithm();
-TOC("algorithm");
-
-{
-    TIMER("scope");
-    run_part();
-}
-MEM_USAGE("after run");
+debug_assert(i < n, i, n);
 ```
+
+```text
+[L12 solve] debug_assert(i < n) failed: i = 5, n = 5
+```
+
+`debug_time()` prints the time since the program started and since the previous `debug_time()`:
+
+```text
+[L30 main] time = 12.345 ms (+1.200 ms)
+```
+
+Without `LOCAL`, both expand to nothing, like `debug(...)`.

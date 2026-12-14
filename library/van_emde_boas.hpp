@@ -1,22 +1,19 @@
 #ifndef ZZ_LIBRARY_VAN_EMDE_BOAS_HPP
 #define ZZ_LIBRARY_VAN_EMDE_BOAS_HPP
 
-namespace zz_library {
+namespace zzlib {
 
 template<class T = int>
 class veb_tree {
     static_assert(std::is_integral_v<T> && !std::is_same_v<T, bool>, "veb_tree requires a non-bool integer type");
     static_assert(sizeof(T) <= sizeof(std::uint64_t), "veb_tree supports integer types up to 64 bits");
     using key_type = std::uint64_t;
+    // value must be nonzero.
     static unsigned lowest_set_bit(std::uint64_t value) {
-        unsigned bit = 0;
-        while ((value & 1) == 0) { value >>= 1; ++bit; }
-        return bit;
+        return static_cast<unsigned>(__builtin_ctzll(value));
     }
     static unsigned highest_set_bit(std::uint64_t value) {
-        unsigned bit = 0;
-        while (value >>= 1) ++bit;
-        return bit;
+        return 63u - static_cast<unsigned>(__builtin_clzll(value));
     }
     struct node {
         unsigned bits;

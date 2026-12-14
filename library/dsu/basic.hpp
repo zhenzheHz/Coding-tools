@@ -1,11 +1,11 @@
 #ifndef ZZ_LIBRARY_DISJOINT_SET_BASIC_HPP
 #define ZZ_LIBRARY_DISJOINT_SET_BASIC_HPP
 #include "core.hpp"
-namespace zz_library {
+namespace zzlib {
     template<class T>
     class disjoint_set<T, basic, void> {
         std::vector<T> parent, comp_size;
-        T components = 0, largest = 0;
+        T component_count = 0, largest = 0;
         T root(T x) {
             return parent[static_cast<std::size_t>(x)] == x ? x : parent[static_cast<std::size_t>(x)] = root(parent[static_cast<std::size_t>(x)]);
         }
@@ -20,13 +20,13 @@ namespace zz_library {
             parent.resize(m);
             comp_size.assign(m, 1);
             for (std::size_t i = 0; i < m; ++i) parent[i] = static_cast<T>(i);
-            components = static_cast<T>(m);
+            component_count = static_cast<T>(m);
             largest = m ? 1 : 0;
         }
         void reset() {
             parent.clear();
             comp_size.clear();
-            components = largest = 0;
+            component_count = largest = 0;
         }
         T find(T x) {
             detail::dsu_index<T>::check(x, parent.size());
@@ -43,7 +43,7 @@ namespace zz_library {
             parent[static_cast<std::size_t>(y)] = x;
             comp_size[static_cast<std::size_t>(x)] += comp_size[static_cast<std::size_t>(y)];
             largest = std::max(largest, comp_size[static_cast<std::size_t>(x)]);
-            --components;
+            --component_count;
             return true;
         }
         T count_of(T x) {
@@ -53,7 +53,11 @@ namespace zz_library {
             return count_of(x);
         }
         T size() const {
-            return components;
+            return component_count;
+        }
+        // Same as size(): the number of components (the name disjoint_set<T, almost> uses).
+        T components() const {
+            return component_count;
         }
         T max_size() const {
             return largest;
@@ -62,6 +66,23 @@ namespace zz_library {
             T r = find(x);
             std::vector<T> result;
             for (std::size_t i = 0; i < parent.size(); ++i) if (root(static_cast<T>(i)) == r) result.push_back(static_cast<T>(i));
+            return result;
+        }
+        // Every component, each in ascending order; components ordered by their smallest element.
+        std::vector<std::vector<T>> groups() {
+            const std::size_t m = parent.size();
+            std::vector<std::vector<T>> result;
+            result.reserve(static_cast<std::size_t>(component_count));
+            std::vector<T> slot(m, -1);
+            for (std::size_t i = 0; i < m; ++i) {
+                const std::size_t r = static_cast<std::size_t>(root(static_cast<T>(i)));
+                if (slot[r] < 0) {
+                    slot[r] = static_cast<T>(result.size());
+                    result.emplace_back();
+                    result.back().reserve(static_cast<std::size_t>(comp_size[r]));
+                }
+                result[static_cast<std::size_t>(slot[r])].push_back(static_cast<T>(i));
+            }
             return result;
         }
     };

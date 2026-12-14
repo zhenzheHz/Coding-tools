@@ -1,7 +1,7 @@
 #ifndef ZZ_LIBRARY_PERSISTENT_QUEUE_HPP
 #define ZZ_LIBRARY_PERSISTENT_QUEUE_HPP
 
-namespace zz_library {
+namespace zzlib {
 
 template <typename T>
 class persistent_queue {

@@ -28,13 +28,13 @@
 // #define debug(...) '~'
 // #define DEBUG_STRUCT(...)
 // #define TRACE_ENTER(...) '*'
-// #define trace_return(...) '*'
+// #define TRACE_RET(...) '*'
 // #define TRACE_DEPTH(...) '*'
 // #define TRACE_SCOPE(...) '*'
 // #endif
 
-template <class T> bool chmin(T &a, const T &b) { return b < a ? a = b, 1 : 0; }
-template <class T> bool chmax(T &a, const T &b) { return a < b ? a = b, 1 : 0; }
+template <class T, class U> bool chmin(T &a, const U &b) { return b < a ? a = b, 1 : 0; }
+template <class T, class U> bool chmax(T &a, const U &b) { return a < b ? a = b, 1 : 0; }
 
 // #ifdef cin
 // template<class T> fast_io::Input& operator>>(fast_io::Input& fin, std::vector<T>& f) {

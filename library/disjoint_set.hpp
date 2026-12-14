@@ -1,9 +1,6 @@
-#ifndef ZZ_LIBRARY_DISJOINT_SET_HPP
-#define ZZ_LIBRARY_DISJOINT_SET_HPP
+#ifndef ZZ_LIBRARY_DISJOINT_SET_ENTRY_HPP
+#define ZZ_LIBRARY_DISJOINT_SET_ENTRY_HPP
 
-#include "dsu/core.hpp"
-#include "dsu/basic.hpp"
-#include "dsu/almost.hpp"
-#include "dsu/rollback.hpp"
+#include "dsu/disjoint_set.hpp"
 
-#endif // ZZ_LIBRARY_DISJOINT_SET_HPP
+#endif // ZZ_LIBRARY_DISJOINT_SET_ENTRY_HPP

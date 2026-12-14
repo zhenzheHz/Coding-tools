@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# Precompiled <bits/stdc++.h> for rr and sb.
+#
+#   pch flags <compiler> <compile flags...>
+#       Used by rr and sb. Prints -I<dir> when a precompiled header for exactly this
+#       compiler and these flags is ready; otherwise prints nothing and starts building
+#       one in the background, so the next compile is faster. Never fails the build.
+#   pch build [-ck] [-san]   Build the header rr would use now (in the foreground).
+#   pch status               List the cached headers.
+#   pch clean                Delete the cache.
+#
+# GCC uses dir/bits/stdc++.h.gch in place of <bits/stdc++.h> when the flags match, and
+# silently falls back to the normal header when they do not. Set CP_NO_PCH=1 to disable.
+set -o pipefail
+ORANGE='\033[38;5;208m'
+GREEN='\033[1;32m'
+RED='\033[1;31m'
+RESET='\033[0m'
+message() {
+    if [ -t 1 ]; then printf '%b> %s%b\n' "$2" "$1" "$RESET"
+    else printf '> %s\n' "$1"; fi
+}
+cache_root=${CP_PCH_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/coding-tools/pch}
+
+# Path of the real <bits/stdc++.h> this compiler would include; empty if it has none.
+find_header() {
+    echo '#include <bits/stdc++.h>' | "$1" -std=c++17 -x c++ -H -fsyntax-only - 2>&1 >/dev/null |
+        sed -n '1s/^\.\{1,\} //p'
+}
+
+# Flags that cannot change <bits/stdc++.h>: include paths and the debug color switch.
+significant_flags() {
+    local flag
+    for flag in "$@"; do
+        case $flag in -I*|-DDEBUG_COLOR=*) ;; *) printf '%s\n' "$flag" ;; esac
+    done
+}
+
+# Directory for one compiler + flag combination, named by a checksum of both.
+variant_dir() {
+    local compiler=$1; shift
+    local version key
+    version=$("$compiler" -dumpfullversion 2>/dev/null || "$compiler" -dumpversion 2>/dev/null) || return 1
+    key=$( { command -v "$compiler"; printf '%s\n' "$version"; significant_flags "$@"; } | cksum | awk '{ print $1 "-" $2 }')
+    printf '%s/%s' "$cache_root" "$key"
+}
+
+# Build dir/bits/stdc++.h.gch; written to a temporary name first, so a compile running
+# at the same time never sees a half-written file. A lock directory keeps one builder.
+build() {
+    local dir=$1 compiler=$2; shift 2
+    local header lock="$dir.lock" tmp
+    header=$(find_header "$compiler")
+    [[ -n $header && -f $header ]] || return 1
+    mkdir -p "$cache_root" || return 1
+    # A lock older than 10 minutes belongs to a builder that died.
+    if [[ -d $lock ]] && [[ -n $(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null) ]]; then rmdir "$lock" 2>/dev/null; fi
+    mkdir "$lock" 2>/dev/null || return 0
+    mkdir -p "$dir/bits"
+    tmp="$dir/bits/.stdc++.h.gch.$$"
+    if "$compiler" $(significant_flags "$@") -x c++-header "$header" -o "$tmp" 2>/dev/null; then
+        mv -f "$tmp" "$dir/bits/stdc++.h.gch"
+        printf '%s\n' "$compiler" "$@" > "$dir/flags.txt"
+    else
+        rm -f "$tmp"
+        : > "$dir/unsupported"  # Remember the failure instead of retrying on every compile.
+    fi
+    rmdir "$lock" 2>/dev/null
+    [[ -f $dir/bits/stdc++.h.gch ]]
+}
+
+case ${1:-} in
+    flags)
+        shift
+        (( $# >= 1 )) || exit 0
+        [[ -z ${CP_NO_PCH:-} ]] || exit 0
+        dir=$(variant_dir "$@") || exit 0
+        if [[ -f $dir/bits/stdc++.h.gch ]]; then
+            printf -- '-I%s\n' "$dir"
+        elif [[ ! -e $dir/unsupported ]]; then
+            ( build "$dir" "$@" ) </dev/null >/dev/null 2>&1 &
+        fi
+        exit 0
+        ;;
+    build)
+        shift
+        compiler=${CXX:-g++-16}
+        command -v "$compiler" >/dev/null 2>&1 || { message "Compiler not found: $compiler" "$RED"; exit 1; }
+        library=${CP_INCLUDE:-${CP_LIBRARY:-$(cd "$(dirname "$0")" && pwd)/../library}}
+        flags=(-std=c++17 -O2 -Wall -Wextra -DLOCAL "-I$library")
+        check=0; sanitize=0
+        for option in "$@"; do
+            case $option in
+                -ck) check=1 ;;
+                -san) sanitize=1 ;;
+                *) message 'Usage: pch build [-ck] [-san]' "$ORANGE"; exit 2 ;;
+            esac
+        done
+        # Same flags, in the same order, as rr passes to the compiler.
+        (( check )) && flags+=(-D_GLIBCXX_DEBUG)
+        (( sanitize )) && flags+=(-g -fsanitize=address,undefined -fno-omit-frame-pointer)
+        dir=$(variant_dir "$compiler" "${flags[@]}") || { message 'Cannot read the compiler version.' "$RED"; exit 1; }
+        rm -f "$dir/unsupported"
+        message 'Building the precompiled header...' "$ORANGE"
+        if build "$dir" "$compiler" "${flags[@]}"; then message "Ready: $dir" "$GREEN"
+        else message 'This compiler cannot precompile <bits/stdc++.h>.' "$RED"; exit 1; fi
+        ;;
+    status)
+        shopt -s nullglob
+        found=0
+        for gch in "$cache_root"/*/bits/stdc++.h.gch; do
+            found=1
+            dir=${gch%/bits/stdc++.h.gch}
+            size=$(du -h "$gch" | awk '{ print $1 }')
+            printf '%s  %s\n' "$size" "$(tr '\n' ' ' < "$dir/flags.txt" 2>/dev/null)"
+        done
+        (( found )) || message "No precompiled headers in $cache_root" "$ORANGE"
+        ;;
+    clean)
+        rm -rf "$cache_root"
+        message "Removed $cache_root" "$GREEN"
+        ;;
+    *)
+        message 'Usage: pch build [-ck] [-san] | pch status | pch clean' "$ORANGE"
+        exit 2
+        ;;
+esac

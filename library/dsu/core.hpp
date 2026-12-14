@@ -1,13 +1,16 @@
 #ifndef ZZ_LIBRARY_DISJOINT_SET_CORE_HPP
 #define ZZ_LIBRARY_DISJOINT_SET_CORE_HPP
 
-namespace zz_library {
+namespace zzlib {
 
 struct basic {};
 struct almost {};
 struct rollback {};
 struct potential {};
-struct persistent {};
+#ifndef ZZ_LIBRARY_TAG_PERSISTENT
+#define ZZ_LIBRARY_TAG_PERSISTENT
+struct persistent {};  // Shared by dsu/core.hpp and seg_tree/core.hpp.
+#endif
 
 template<class T, class Type = basic, class Group = void>
 class disjoint_set;

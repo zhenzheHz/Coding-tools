@@ -10,7 +10,7 @@ Include `<bits/stdc++.h>` before the library. The extensionless header
 #include <disjoint_set>
 
 int main() {
-    zz_library::disjoint_set<int> dsu(5); // Elements 0 through 5.
+    zzlib::disjoint_set<int> dsu(5); // Elements 0 through 5.
     dsu.merge(1, 4);
     bool connected = dsu.check(1, 4);
 }
@@ -18,11 +18,11 @@ int main() {
 
 ## Template parameters and namespace
 
-The public type is `zz_library::disjoint_set<T, Type, Group>`. `T` is a signed
+The public type is `zzlib::disjoint_set<T, Type, Group>`. `T` is a signed
 integral index type and defaults to `int`. `Type` selects the implementation
-and defaults to `zz_library::basic`. `Group` is used by the potential DSU; it
+and defaults to `zzlib::basic`. `Group` is used by the potential DSU; it
 defaults to additive arithmetic when omitted. The type tags and DSU classes
-are in `zz_library`.
+are in `zzlib`.
 
 | Type | Features |
 | --- | --- |
@@ -41,7 +41,8 @@ exceptions. Without `LOCAL`, these checks are omitted.
 
 The `size()` method is variant-specific: it returns the number of components
 for `basic`, `rollback`, and `potential`, but the number of elements for
-`almost`. Use `almost::components()` for its component count. `persistent`
+`almost`. `components()` returns the component count in all four, so prefer it
+in new code. `persistent`
 uses `versions()` to report its number of stored versions.
 
 ## `basic` - standard DSU
@@ -58,9 +59,10 @@ amortized `O(α(n))`. `group(x)` scans all elements and takes `O(n α(n))`.
 | `check(x, y)` | Return whether `x` and `y` are connected. | Amortized `O(α(n))` |
 | `merge(x, y)` | Merge the components; return whether they were different. | Amortized `O(α(n))` |
 | `count(x)` / `count_of(x)` | Return the size of `x`'s component. | Amortized `O(α(n))` |
-| `size()` | Return the number of components. | `O(1)` |
+| `size()` / `components()` | Return the number of components. | `O(1)` |
 | `max_size()` | Return the largest component size, or zero when empty. | `O(1)` |
 | `group(x)` | Return all elements in `x`'s component in ascending order. | `O(n α(n))` |
+| `groups()` | Return every component, each in ascending order, ordered by smallest element. | `O(n α(n))` |
 
 ## `almost` - DSU with element moves
 
@@ -96,7 +98,7 @@ This variant uses union by size without path compression. `find`, `check`, and
 merges do not add a record. Undoing `k` successful merges takes `O(k)`.
 
 ```cpp
-zz_library::disjoint_set<int, zz_library::rollback> dsu(5);
+zzlib::disjoint_set<int, zzlib::rollback> dsu(5);
 auto snap = dsu.snapshot();
 dsu.merge(1, 4);
 dsu.undo(snap); // Restore the state at snap.
@@ -154,6 +156,8 @@ implementation uses a persistent segment tree to store DSU parents and sizes.
 | `versions()` | Return the number of stored versions. | `O(1)` |
 | `find(version, x)` / `check(version, x, y)` | Find a representative / test connectivity in a version. | `O(log² n)` |
 | `merge(version, x, y)` | Create a new version after merging the components. | `O(log² n)` |
+| `count(version, x)` | Return the size of `x`'s component in a version. | `O(log² n)` |
+| `components(version)` | Return the number of components in a version. | `O(1)` |
 
 Each merge creates `O(log n)` persistent segment-tree nodes. Version IDs start
 at zero and remain valid until `init` or `reset` replaces the structure.

@@ -3,7 +3,7 @@
 
 #include "core.hpp"
 
-namespace zz_library {
+namespace zzlib {
 
 template <class T, auto op, auto e>
 class monoid_tree {
@@ -15,13 +15,13 @@ private:
 #ifdef ZZ_LIBRARY_DEBUG
     void check_index(int index) const {
         if (index < 0 || index >= n) {
-            throw std::out_of_range("zz_library::monoid_tree: index out of range");
+            throw std::out_of_range("zzlib::monoid_tree: index out of range");
         }
     }
 
     void check_range(int left, int right) const {
         if (left < 0 || right >= n || left > right + 1) {
-            throw std::out_of_range("zz_library::monoid_tree: invalid range");
+            throw std::out_of_range("zzlib::monoid_tree: invalid range");
         }
     }
 #endif
@@ -55,7 +55,7 @@ public:
     }
 
     void init(int n) {
-        if (n < 0) throw std::invalid_argument("zz_library::monoid_tree: negative size");
+        if (n < 0) throw std::invalid_argument("zzlib::monoid_tree: negative size");
 
         this->n = n;
         tree_size = 1;
@@ -120,10 +120,10 @@ public:
     int max_right(int left, F predicate) const {
 #ifdef ZZ_LIBRARY_DEBUG
         if (left < 0 || left > n) {
-            throw std::out_of_range("zz_library::monoid_tree: invalid left boundary");
+            throw std::out_of_range("zzlib::monoid_tree: invalid left boundary");
         }
         if (!predicate(e())) {
-            throw std::invalid_argument("zz_library::monoid_tree: predicate(e()) must be true");
+            throw std::invalid_argument("zzlib::monoid_tree: predicate(e()) must be true");
         }
 #endif
 
@@ -162,10 +162,10 @@ public:
     int min_left(int right, F predicate) const {
 #ifdef ZZ_LIBRARY_DEBUG
         if (right < -1 || right >= n) {
-            throw std::out_of_range("zz_library::monoid_tree: invalid right boundary");
+            throw std::out_of_range("zzlib::monoid_tree: invalid right boundary");
         }
         if (!predicate(e())) {
-            throw std::invalid_argument("zz_library::monoid_tree: predicate(e()) must be true");
+            throw std::invalid_argument("zzlib::monoid_tree: predicate(e()) must be true");
         }
 #endif
 
@@ -209,6 +209,6 @@ public:
     }
 };
 
-} // namespace zz_library
+} // namespace zzlib
 
 #endif // ZZ_LIBRARY_SEG_TREE_MONOID_TREE_HPP

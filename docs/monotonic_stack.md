@@ -10,16 +10,16 @@ Include `<bits/stdc++.h>` before the library. The extensionless header
 #include <monotonic_stack>
 
 int main() {
-    zz_library::monotonic_stack<int> nearest({3, 1, 4, 2});
+    zzlib::monotonic_stack<int> nearest({3, 1, 4, 2});
     int next_smaller = nearest[0].next_less(); // 1
 }
 ```
 
 ## Template parameter and namespace
 
-The public type is `zz_library::monotonic_stack<T>`. `T` is the value type and
+The public type is `zzlib::monotonic_stack<T>`. `T` is the value type and
 must support the relational operators used by the queries. The class and its
-nested query reference are in `zz_library`.
+nested query reference are in `zzlib`.
 
 ## Build and indexing conventions
 

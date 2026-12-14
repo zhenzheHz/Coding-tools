@@ -1,7 +1,7 @@
 #ifndef ZZ_LIBRARY_DISJOINT_SET_POTENTIAL_HPP
 #define ZZ_LIBRARY_DISJOINT_SET_POTENTIAL_HPP
 #include "core.hpp"
-namespace zz_library {
+namespace zzlib {
     template<class T, class Group>
     class disjoint_set<T, potential, Group> {
     public:
@@ -9,7 +9,7 @@ namespace zz_library {
     private:
         std::vector<T> parent, comp_size;
         std::vector<value_type> weight;
-        T components = 0;
+        T component_count = 0;
         T root(T x) {
             if (parent[static_cast<std::size_t>(x)] == x) return x;
             T p = parent[static_cast<std::size_t>(x)];
@@ -32,13 +32,13 @@ namespace zz_library {
             comp_size.assign(m, 1);
             weight.assign(m, Group::identity());
             for (std::size_t i = 0; i < m; ++i) parent[i] = static_cast<T>(i);
-            components = static_cast<T>(m);
+            component_count = static_cast<T>(m);
         }
         void reset() {
             parent.clear();
             comp_size.clear();
             weight.clear();
-            components = 0;
+            component_count = 0;
         }
         T find(T x) {
             detail::dsu_index<T>::check(x, parent.size());
@@ -61,7 +61,7 @@ namespace zz_library {
                 weight[static_cast<std::size_t>(ry)] = Group::op(Group::op(Group::inv(py), w), px);
                 comp_size[static_cast<std::size_t>(rx)] += comp_size[static_cast<std::size_t>(ry)];
             }
-            --components;
+            --component_count;
             return true;
         }
         std::optional<value_type> diff(T x, T y) {
@@ -72,7 +72,11 @@ namespace zz_library {
             return comp_size[static_cast<std::size_t>(find(x))];
         }
         T size() const {
-            return components;
+            return component_count;
+        }
+        // Same as size(): the number of components (the name disjoint_set<T, almost> uses).
+        T components() const {
+            return component_count;
         }
     };
     template<class T>

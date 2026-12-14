@@ -11,7 +11,13 @@ status() {
     if [ "$COLOR" = 1 ]; then printf '%b> %s%b\n' "$2" "$1" "$RESET"
     else printf '> %s\n' "$1"; fi
 }
-if (( $# > 1 )); then status 'Usage: rr [file.cpp|file.c|file.py]' "$ORANGE"; exit 1; fi
+CHECK=0
+SANITIZE=0
+while [[ $1 == -ck || $1 == -san ]]; do
+    if [[ $1 == -ck ]]; then CHECK=1; else SANITIZE=1; fi
+    shift
+done
+if (( $# > 1 )) || [[ $1 == -* ]]; then status 'Usage: rr [-ck] [-san] [file.cpp|file.c|file.py]' "$ORANGE"; exit 1; fi
 if (( $# == 1 )); then SOURCE=$1
 elif [[ -f .cp-tools-current ]]; then IFS= read -r SOURCE < .cp-tools-current
 else status 'CE' "$RED"; exit 1; fi
@@ -19,11 +25,20 @@ if [[ $SOURCE != *.cpp && $SOURCE != *.c && $SOURCE != *.py ]]; then SOURCE="$SO
 if [[ ! -f $SOURCE ]]; then status 'CE' "$RED"; exit 1; fi
 COMPILER=${CXX:-g++-16}
 case "${SOURCE##*.}" in
-    cpp) STANDARD=-std=c++17; EXTRA=(-DLOCAL "-I${CP_INCLUDE:-${CP_LIBRARY:-$(cd "$(dirname "$0")" && pwd)/../library}}") ;;
+    cpp) STANDARD=-std=c++17; EXTRA=(-DLOCAL "-DDEBUG_COLOR=$COLOR" "-I${CP_INCLUDE:-${CP_LIBRARY:-$(cd "$(dirname "$0")" && pwd)/../library}}") ;;
     c) COMPILER=${CC:-gcc}; STANDARD=-std=c17; EXTRA=() ;;
     py) PYTHON=${PYTHON:-python3}; EXTRA=() ;;
     *) status 'Compilation error' "$RED"; exit 1 ;;
 esac
+if (( CHECK )); then
+    if [[ ${SOURCE##*.} != cpp ]]; then status '-ck only supports C++ sources' "$ORANGE"; exit 1; fi
+    EXTRA+=(-D_GLIBCXX_DEBUG)
+fi
+if (( SANITIZE )); then
+    if [[ ${SOURCE##*.} == py ]]; then status '-san only supports C and C++ sources' "$ORANGE"; exit 1; fi
+    # AddressSanitizer + UndefinedBehaviorSanitizer: out-of-bounds, use-after-free, signed overflow, ...
+    EXTRA+=(-g -fsanitize=address,undefined -fno-omit-frame-pointer)
+fi
 TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/rr.XXXXXX") || exit 1
 EXECUTABLE="$TEMP_DIR/rr"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXECUTABLE="$EXECUTABLE.exe" ;; esac
@@ -33,27 +48,41 @@ trap 'rm -rf "$TEMP_DIR"' EXIT HUP INT TERM
 if [[ ${SOURCE##*.} == py ]]; then
     command -v "$PYTHON" >/dev/null 2>&1 || { status "Python interpreter not found: $PYTHON" "$RED"; exit 1; }
 else
-    "$COMPILER" "$STANDARD" -O2 -Wall -Wextra "${EXTRA[@]}" "$SOURCE" -o "$EXECUTABLE"
+    COMPILE_FLAGS=("$STANDARD" -O2 -Wall -Wextra "${EXTRA[@]}")
+    # -I<cached dir> holding a precompiled <bits/stdc++.h> for these flags, or nothing.
+    PCH_FLAGS=()
+    if [[ ${SOURCE##*.} == cpp ]]; then
+        while IFS= read -r flag; do [[ -n $flag ]] && PCH_FLAGS+=("$flag"); done < <("$(dirname "$0")/pch" flags "$COMPILER" "${COMPILE_FLAGS[@]}")
+    fi
+    "$COMPILER" "${PCH_FLAGS[@]}" "${COMPILE_FLAGS[@]}" "$SOURCE" -o "$EXECUTABLE"
     if [ $? -ne 0 ]; then status 'Compilation error' "$RED"; exit 1; fi
 fi
+# Nanosecond timestamp. Bash 5 has $EPOCHREALTIME for free; macOS ships bash 3.2,
+# where perl starts much faster than python3 and so adds less to the measured time.
+now_ns() {
+    if [[ -n ${EPOCHREALTIME:-} ]]; then
+        local t=${EPOCHREALTIME/[.,]/}
+        printf '%s000' "$t"
+    elif [[ $(uname -s) == Darwin ]]; then
+        if command -v perl >/dev/null 2>&1; then
+            perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e 'printf "%.0f", clock_gettime(CLOCK_MONOTONIC) * 1e9'
+        else
+            python3 -c 'import time; print(time.monotonic_ns())'
+        fi
+    else
+        date +%s%N
+    fi
+}
 status 'Finished.' "$ORANGE"
 printf '\n'
-if [[ $(uname -s) == Darwin ]]; then
-    START=$(python3 -c 'import time; print(time.monotonic_ns())')
-else
-    START=$(date +%s%N)
-fi
+START=$(now_ns)
 if [[ ${SOURCE##*.} == py ]]; then
     "$PYTHON" "$SOURCE" > "$STDOUT_FILE" 2> "$STDERR_FILE"
 else
     "$EXECUTABLE" > "$STDOUT_FILE" 2> "$STDERR_FILE"
 fi
 EXIT_CODE=$?
-if [[ $(uname -s) == Darwin ]]; then
-    END=$(python3 -c 'import time; print(time.monotonic_ns())')
-else
-    END=$(date +%s%N)
-fi
+END=$(now_ns)
 TIME=$(awk -v s="$START" -v e="$END" 'BEGIN { printf "%.2f", (e-s)/1000000 }')
 if [ -s "$STDOUT_FILE" ]; then status 'stdout' "$GREEN"; cat "$STDOUT_FILE"; printf '\n'; fi
 if [ -s "$STDERR_FILE" ]; then status 'stderr' "$YELLOW"; cat "$STDERR_FILE"; printf '\n'; fi

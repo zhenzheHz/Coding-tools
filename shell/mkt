@@ -11,7 +11,7 @@ message() {
 if (( $# > 1 )); then message 'Usage: mkt [test-number]' "$ORANGE"; exit 2; fi
 if [[ -f .cp-tools-current ]]; then IFS= read -r source_file < .cp-tools-current
 else message 'Run mkcpp first so the current source is known.' "$ORANGE"; exit 1; fi
-base=${source_file%.cpp}
+base=${source_file%.*}
 if (( $# )); then
     [[ $1 =~ ^[0-9]+$ ]] || { message 'Test number must be a positive integer.' "$ORANGE"; exit 2; }
     n=$((10#$1))
@@ -40,4 +40,4 @@ message 'Output' "$ORANGE"
 printf '\n'
 cat > "$outfile"
 printf '\n'
-message 'Builded.' "$GREEN"
+message "Saved $stem." "$GREEN"

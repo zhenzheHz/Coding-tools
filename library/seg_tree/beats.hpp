@@ -3,7 +3,7 @@
 
 #include "core.hpp"
 
-namespace zz_library {
+namespace zzlib {
 
 template <class T>
 class Segment_tree<T, beats> {
@@ -42,13 +42,13 @@ private:
 #ifdef ZZ_LIBRARY_DEBUG
     void check_range(int left, int right) const {
         if (left < 0 || right >= n || left > right) {
-            throw std::out_of_range("zz_library::Segment_tree< T, beats >: invalid range");
+            throw std::out_of_range("zzlib::Segment_tree< T, beats >: invalid range");
         }
     }
 
     void check_index(int index) const {
         if (index < 0 || index >= n) {
-            throw std::out_of_range("zz_library::Segment_tree< T, beats >: index out of range");
+            throw std::out_of_range("zzlib::Segment_tree< T, beats >: index out of range");
         }
     }
 #endif
@@ -338,6 +338,28 @@ private:
         return merge_info(query_info(node << 1, left, middle, query_left, query_right), query_info(node << 1 | 1, middle + 1, right, query_left, query_right));
     }
 
+    // sum / min / max alone: no need to merge second extrema and counts.
+    enum Kind { SUM, MIN, MAX };
+
+    template <Kind K>
+    T query_value(int node, int left, int right, int query_left, int query_right) {
+        if (query_left <= left && right <= query_right) {
+            const Node& current = tree[static_cast<std::size_t>(node)];
+            if constexpr (K == SUM) return current.sum;
+            else if constexpr (K == MIN) return current.minimum;
+            else return current.maximum;
+        }
+        push(node, left, right);
+        const int middle = left + (right - left) / 2;
+        if (query_right <= middle) return query_value<K>(node << 1, left, middle, query_left, query_right);
+        if (query_left > middle) return query_value<K>(node << 1 | 1, middle + 1, right, query_left, query_right);
+        const T a = query_value<K>(node << 1, left, middle, query_left, query_right);
+        const T b = query_value<K>(node << 1 | 1, middle + 1, right, query_left, query_right);
+        if constexpr (K == SUM) return a + b;
+        else if constexpr (K == MIN) return b < a ? b : a;
+        else return a < b ? b : a;
+    }
+
 public:
     Segment_tree() = default;
 
@@ -388,7 +410,7 @@ public:
         range_add(1, 0, n - 1, index, index, value);
     }
 
-    void update(int left, int right, const T& value) {
+    void add(int left, int right, const T& value) {
 #ifdef ZZ_LIBRARY_DEBUG
         check_range(left, right);
 #endif
@@ -407,21 +429,29 @@ public:
 #ifdef ZZ_LIBRARY_DEBUG
         check_range(left, right);
 #endif
-        return query_info(1, 0, n - 1, left, right).sum;
+        return query_value<SUM>(1, 0, n - 1, left, right);
     }
 
     T query_min(int left, int right) {
 #ifdef ZZ_LIBRARY_DEBUG
         check_range(left, right);
 #endif
-        return query_info(1, 0, n - 1, left, right).minimum;
+        return query_value<MIN>(1, 0, n - 1, left, right);
     }
 
     T query_max(int left, int right) {
 #ifdef ZZ_LIBRARY_DEBUG
         check_range(left, right);
 #endif
-        return query_info(1, 0, n - 1, left, right).maximum;
+        return query_value<MAX>(1, 0, n - 1, left, right);
+    }
+
+    // Current value at index.
+    T get(int index) {
+#ifdef ZZ_LIBRARY_DEBUG
+        check_index(index);
+#endif
+        return query_value<SUM>(1, 0, n - 1, index, index);
     }
 
     int max_count(int left, int right) {
@@ -457,6 +487,6 @@ public:
     }
 };
 
-} // namespace zz_library
+} // namespace zzlib
 
 #endif // ZZ_LIBRARY_SEG_TREE_BEATS_HPP

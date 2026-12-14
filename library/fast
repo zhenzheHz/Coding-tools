@@ -20,6 +20,12 @@ struct Input {
         return static_cast<unsigned char>(buffer[pos++]);
     }
 
+    // Give back the character that ended a token, so a following getline sees the
+    // rest of that line, as with std::cin. get_char just took it from buffer[pos - 1].
+    void unget(int c) {
+        if (c != EOF) --pos;
+    }
+
     int skip_space() {
         int c = get_char();
         while (c != EOF && c <= ' ') c = get_char();
@@ -46,6 +52,7 @@ struct Input {
             value = value * 10 + static_cast<U>(c - '0');
             c = get_char();
         }
+        unget(c);
 
         if constexpr (std::is_signed_v<T>) {
             x = neg ? static_cast<T>(U(0) - value) : static_cast<T>(value);
@@ -80,6 +87,7 @@ struct Input {
             value = value * 10 + static_cast<unsigned>(c - '0');
             c = get_char();
         }
+        unget(c);
         x = neg ? static_cast<__int128_t>(__uint128_t(0) - value) : static_cast<__int128_t>(value);
         return *this;
     }
@@ -97,6 +105,7 @@ struct Input {
             x = x * 10 + static_cast<unsigned>(c - '0');
             c = get_char();
         }
+        unget(c);
         return *this;
     }
 
@@ -139,17 +148,76 @@ struct Input {
             x.push_back(static_cast<char>(c));
             c = get_char();
         }
+        unget(c);
         return *this;
+    }
+
+    // Floating point: read one token, then let strtold parse it (handles 1e-5, inf, ...).
+    template<typename T, std::enable_if_t<std::is_floating_point_v<T>, int> = 0>
+    Input& operator>>(T& x) {
+        char token[128];
+        std::size_t n = 0;
+        int c = skip_space();
+        if (c == EOF) {
+            good = false;
+            return *this;
+        }
+        while (c != EOF && c > ' ') {
+            if (n + 1 < sizeof(token)) token[n++] = static_cast<char>(c);
+            c = get_char();
+        }
+        unget(c);
+        token[n] = '\0';
+        x = static_cast<T>(std::strtold(token, nullptr));
+        return *this;
+    }
+
+    // Reads the rest of the current line, without the '\n' (a '\r' before it is dropped too).
+    // Like std::getline, call it after >> only once you have consumed the old line's end.
+    bool getline(std::string& line) {
+        line.clear();
+        int c = get_char();
+        if (c == EOF) {
+            good = false;
+            return false;
+        }
+        while (c != EOF && c != '\n') {
+            line.push_back(static_cast<char>(c));
+            c = get_char();
+        }
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        return true;
     }
 
     explicit operator bool() const {
         return good;
+    }
+
+    // Lets cin.tie(nullptr)->ios_base::sync_with_stdio(0) compile unchanged: the
+    // call unties std::cin and returns it, so sync_with_stdio still reaches iostream.
+    std::istream* tie(std::ostream* stream) {
+        std::cin.tie(stream);
+        return &std::cin;
     }
 };
 
 struct Output {
     char buffer[OUTPUT_SIZE];
     std::size_t pos = 0;
+    // Floating point format, as with std::cout: "%g" with 6 digits until changed by
+    // cout << setprecision(k) and / or cout << fixed.
+    int float_precision = 6;
+    bool float_fixed = false;
+
+    void precision(int digits) {
+        float_precision = digits;
+    }
+
+    // Same as Input::tie, for cout.tie(nullptr).
+    std::ostream* tie(std::ostream* stream) {
+        std::cout.tie(stream);
+        return &std::cout;
+    }
 
     ~Output() {
         flush();
@@ -255,30 +323,65 @@ struct Output {
         return *this;
     }
 
+    template<typename F>
+    void write_float(F x) {
+        char s[512];
+        const long double value = static_cast<long double>(x);
+        const int n = std::snprintf(s, sizeof(s), float_fixed ? "%.*Lf" : "%.*Lg", float_precision, value);
+        if (n < 0) return;
+        const int len = n < static_cast<int>(sizeof(s)) ? n : static_cast<int>(sizeof(s)) - 1;
+        for (int i = 0; i < len; i++) put_char(s[i]);
+    }
+
     Output& operator<<(float x) {
-        char s[64];
-        int n = std::snprintf(s, sizeof(s), "%g", static_cast<double>(x));
-        for (int i = 0; i < n; i++) put_char(s[i]);
+        write_float(x);
         return *this;
     }
 
     Output& operator<<(double x) {
-        char s[64];
-        int n = std::snprintf(s, sizeof(s), "%g", x);
-        for (int i = 0; i < n; i++) put_char(s[i]);
+        write_float(x);
         return *this;
     }
 
     Output& operator<<(long double x) {
-        char s[96];
-        int n = std::snprintf(s, sizeof(s), "%Lg", x);
-        for (int i = 0; i < n; i++) put_char(s[i]);
+        write_float(x);
+        return *this;
+    }
+
+    // cout << setprecision(k)
+    Output& operator<<(decltype(std::setprecision(0)) p) {
+        std::ostringstream probe;
+        probe << p;
+        float_precision = static_cast<int>(probe.precision());
+        return *this;
+    }
+
+    // cout << fixed / defaultfloat / scientific (scientific is treated as default) / endl / flush
+    Output& operator<<(std::ios_base& (*manip)(std::ios_base&)) {
+        if (manip == static_cast<std::ios_base& (*)(std::ios_base&)>(std::fixed)) float_fixed = true;
+        else float_fixed = false;
+        return *this;
+    }
+
+    Output& operator<<(std::ostream& (*manip)(std::ostream&)) {
+        if (manip == static_cast<std::ostream& (*)(std::ostream&)>(std::endl)) {
+            put_char('\n');
+            flush();
+        } else if (manip == static_cast<std::ostream& (*)(std::ostream&)>(std::flush)) {
+            flush();
+        }
         return *this;
     }
 };
 
 inline Input in;
 inline Output out;
+
+// getline(cin, s) after #define cin: found through argument-dependent lookup.
+inline Input& getline(Input& input, std::string& line) {
+    input.getline(line);
+    return input;
+}
 
 } // namespace fast_io
 

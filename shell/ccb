@@ -42,7 +42,7 @@ if ! "$compiler" -E -x c++ -DONLINE_JUDGE -I"$srcdir" -I"$library" -I"$include" 
     exit 1
 fi
 {
-    printf '// Author : %s\n' "${CCB_AUTHOR:-${CP_AUTHOR:-zhenzhe}}"
+    printf '// Author : %s\n' "${CCB_AUTHOR:-${CP_AUTHOR:-${USER:-unknown}}}"
     printf '// Source : %s\n' "$filename"
     printf '// Preprocessed : %s\n' "$(LC_TIME=C date '+%Y/%m/%d %a %H:%M:%S')"
     printf '// Compiler : GCC %s\n' "$($compiler -dumpfullversion)"
@@ -75,4 +75,4 @@ else
     status 'No clipboard utility found; printed source above.' "$ORANGE"
     exit 0
 fi
-status 'Copied Succesfully.' "$ORANGE"
+status 'Copied successfully.' "$ORANGE"

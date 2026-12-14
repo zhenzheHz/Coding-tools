@@ -10,7 +10,7 @@ Include `<bits/stdc++.h>` before the library. The extensionless header
 #include <veb_tree>
 
 int main() {
-    zz_library::veb_tree<int> values;
+    zzlib::veb_tree<int> values;
     values.insert(8);
     values.insert(3);
 
@@ -23,9 +23,9 @@ int main() {
 
 ## Template parameter and namespace
 
-The public type is `zz_library::veb_tree<T>`. `T` defaults to `int` and must be
+The public type is `zzlib::veb_tree<T>`. `T` defaults to `int` and must be
 a non-`bool` integral type no wider than 64 bits. The class is in the
-`zz_library` namespace.
+`zzlib` namespace.
 
 ## Universe and complexity
 

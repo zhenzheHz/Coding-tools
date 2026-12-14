@@ -30,7 +30,7 @@ fi
 # outside the current working directory when expanding its test-file pattern.
 source_dir=$(dirname -- "$source_file")
 source_name=$(basename -- "$source_file")
-base=${source_name%.cpp}
+base=${source_name%.*}
 shopt -s nullglob
 if [[ $source_dir == . ]]; then
     candidates=( "${base}"_test*.in "${base}"_test*.out )
